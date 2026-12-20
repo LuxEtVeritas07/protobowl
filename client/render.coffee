@@ -90,6 +90,14 @@ $('.dist-picker .decrease').live 'mousedown', (e) ->
 	decrement_category($(item).data('value'))
 
 
+update_year_readout = ->
+	min_bound = parseInt($('.year-min').prop('min'), 10) or 1990
+	max_bound = parseInt($('.year-max').prop('max'), 10) or new Date().getFullYear()
+	min_val = parseInt($('.year-min').val(), 10) or min_bound
+	max_val = parseInt($('.year-max').val(), 10) or max_bound
+	label = if min_val <= min_bound and max_val >= max_bound then 'All years' else "#{min_val}–#{max_val}"
+	$('.year-readout').text(label)
+
 renderParameters = ->
 	# re-generate the lists, yaaay
 	$('.difficulties option').remove()
@@ -103,6 +111,43 @@ renderParameters = ->
 
 	for cat in room.categories
 		$('.categories')[0].options.add new Option(cat, cat)
+
+	$('.packet-difficulties option').remove()
+	$('.packet-difficulties')[0].options.add new Option('Set', '')
+	for pdif in (room.packet_difficulties or [])
+		$('.packet-difficulties')[0].options.add new Option(pdif, pdif)
+
+	$('.subcategories option').remove()
+	$('.subcategories')[0].options.add new Option('Detail', '')
+	subcats = []
+	if room.subcategory_map
+		if room.category and room.subcategory_map[room.category]
+			subcats = room.subcategory_map[room.category]
+		else
+			seen = {}
+			for cat, list of room.subcategory_map
+				for sub in list
+					seen[sub] = true
+			subcats = (sub for sub of seen).sort()
+	for sub in subcats.slice(0, 400)
+		$('.subcategories')[0].options.add new Option(sub, sub)
+
+	$('.tournaments option').remove()
+	$('.tournaments')[0].options.add new Option('All tournaments', '')
+	if room.tournaments?.length
+		$('.tournament-filter').show()
+		for tournament in room.tournaments.slice(0, 500)
+			$('.tournaments')[0].options.add new Option(tournament, tournament)
+	else
+		$('.tournament-filter').hide()
+
+	if room.question_metadata?.years
+		min_year = room.question_metadata.years.min or 1990
+		max_year = room.question_metadata.years.max or new Date().getFullYear()
+		$('.year-min,.year-max').prop('min', min_year).prop('max', max_year)
+		$('.year-min').val(room.year_min or min_year)
+		$('.year-max').val(room.year_max or max_year)
+		update_year_readout()
 		
 	render_categories()
 
@@ -112,6 +157,31 @@ renderParameters = ->
 	else
 		$('.topic').slideUp()
 
+check_achievements = ->
+	return unless me?.metrics and room?.users?[me.id]
+	try
+		unlocked = JSON.parse(localStorage.protoachievements || '{}') || {}
+	catch err
+		unlocked = {}
+	m = me.metrics()
+	rules = [
+		['first-correct', 'First Blood — answer your first question correctly', m.correct >= 1],
+		['ten-correct', 'Double Digits — answer ten questions correctly', m.correct >= 10],
+		['streak-five', 'Hot Streak — answer five in a row', me.streak >= 5],
+		['streak-ten', 'Unstoppable — answer ten in a row', me.streak >= 10],
+		['first-power', 'Power Player — answer early', m.early >= 1],
+		['hundred-seen', 'Centurion — read one hundred questions', me.seen >= 100]
+	]
+	changed = false
+	for [key, label, passed] in rules
+		if passed and !unlocked[key]
+			unlocked[key] = Date.now()
+			changed = true
+			verbAnnotation {verb: 'unlocked achievement: ' + label, notify: true}
+	if changed
+		try
+			localStorage.protoachievements = JSON.stringify(unlocked)
+
 renderUpdate = ->
 	if room.category is 'custom'
 		render_categories()
@@ -119,8 +189,14 @@ renderUpdate = ->
 	else
 		$('.custom-category').slideUp()
 
+	check_achievements()
+
 	$('.categories').val room.category
 	$('.difficulties').val room.difficulty
+	$('.packet-difficulties').val room.packet_difficulty or ''
+	$('.subcategories').val room.subcategory or ''
+	$('.tournaments').val room.tournament or ''
+	update_year_readout()
 	$('.multibuzz').prop 'checked', !room.max_buzz
 	$('.allowskip').prop 'checked', !room.no_skip
 	$('.allowpause').prop 'checked', !room.no_pause
@@ -152,6 +228,7 @@ renderUpdate = ->
 
 		$('.livechat').prop 'checked', !!me.prefs.typing
 		$('.sounds').prop 'checked', !!me.prefs.sounds
+		$('.tts').prop 'checked', !!me.prefs.tts and !!window.speechSynthesis
 		$('.movingwindow').prop 'checked', !!me.prefs.movingwindow
 		$('.dorkmode').prop 'checked', !!me.prefs.noir
 		$('.lock').prop 'checked', !!me.lock
@@ -756,6 +833,22 @@ check_alone = ->
 	else
 		$('.foreveralone').slideUp()
 
+create_performance_graph = (user) ->
+	values = (user.history or []).concat([user.score()]).slice(-40)
+	return '' unless values.length > 1
+	width = 180
+	height = 42
+	min = Math.min.apply(Math, values)
+	max = Math.max.apply(Math, values)
+	range = Math.max(1, max - min)
+	points = for value, index in values
+		x = if values.length is 1 then 0 else index * width / (values.length - 1)
+		y = height - 3 - ((value - min) / range) * (height - 6)
+		"#{x.toFixed(1)},#{y.toFixed(1)}"
+	trend = values[values.length - 1] - values[0]
+	color = if trend >= 0 then '#468847' else '#b94a48'
+	"<svg class='performance-graph' width='#{width}' height='#{height}' viewBox='0 0 #{width} #{height}'><polyline fill='none' stroke='#{color}' stroke-width='2' points='#{points.join(' ')}'/></svg>"
+
 createStatSheet = (entity, full) ->
 	if entity.members
 		return createTeamStatSheet(entity, full)
@@ -779,6 +872,8 @@ createUserStatSheet = (user, full) ->
 	m = user.metrics()
 
 	row	"Score", $('<span>').addClass('badge').text(get_score(user))
+	graph = create_performance_graph(user)
+	row "Performance", graph if graph
 	row	"Correct", m.correct + mini("Current Streak", user.streak) + mini("Streak Record", user.streak_record)
 
 	if room?.scoring?.interrupt
@@ -799,6 +894,9 @@ createUserStatSheet = (user, full) ->
 	
 	fullrow "Last Seen", "<span style='font-size:x-small'>#{formatRelativeTime(user.last_action)}</span>"
 	
+	if user.id isnt me.id
+		row "Chat", ignore_button(user)
+
 	if full and user.id isnt me.id and me.authorized('moderator')
 		line = $('<span>')
 		line.append admin_panel(user.id, true)
@@ -1130,6 +1228,17 @@ create_report_form = (info) ->
 
 # word_archive = 'a,at,one,this,ideas,method,divided,thirteen,developed,government,mercenaries,observations,phenomenology,counterexample,epistemological'.split(',')
 
+escape_html = (text) ->
+	String(text or '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+
+make_answer_element = (text) ->
+	answer = $('<li>').addClass('pull-right answer')
+	if (text + '').indexOf('{') == -1
+		answer.text(text).css('font-weight', 'bold')
+	else
+		answer.html(escape_html(text).replace(/\{/g, '<span class="bold">').replace(/\}/g, '</span>'))
+	answer
+
 create_bundle = (info) ->
 	bundle = $('<div>').addClass('bundle')
 		.addClass("qid-#{info.qid}")
@@ -1195,7 +1304,10 @@ create_bundle = (info) ->
 		field info.tournament
 	
 	field info.difficulty
+	field info.packet_difficulty if info.packet_difficulty
 	field info.category
+	if info.subcategory and info.subcategory isnt info.category
+		field info.subcategory
 
 	if info.group
 		field(info.group).css('font-weight', 'bold')
@@ -1211,22 +1323,16 @@ create_bundle = (info) ->
 		e.stopPropagation()
 		e.preventDefault()
 	
-	answer = $('<li>').addClass('pull-right answer')
 	pad_answer = $('<li>').addClass('pull-right answer')
-	padding_text = rewrite_word(info.answer)
+	padding_text = rewrite_word(info.answer or 'Antidisestablishmentarianism')
 
-	# text = info.answer.replace /[a-z]+/gi, (e) ->
-	# 	next = word_archive[e.length - 1]
-	# 	word_archive[e.length - 1] = e if Math.random() > 0.5
-	# 	return next || e
-	if (info.answer + '').indexOf('{') == -1
-		answer.text(info.answer).css('font-weight', 'bold')
+	answer = make_answer_element(info.answer)
+	if (padding_text + '').indexOf('{') == -1
 		pad_answer.text(padding_text).css('font-weight', 'bold')
 	else
-		answer.html(info.answer.replace(/\{/g, '<span class="bold">').replace(/\}/g, '</span>'))
-		pad_answer.html(padding_text.replace(/\{/g, '<span class="bold">').replace(/\}/g, '</span>'))
+		pad_answer.html(escape_html(padding_text).replace(/\{/g, '<span class="bold">').replace(/\}/g, '</span>'))
 
-	pad_answer.data('actual_answer', answer)
+	pad_answer.data('actual_answer', answer) if info.answer
 	
 	breadcrumb.append pad_answer
 	readout = $('<div>').addClass('readout')
@@ -1281,6 +1387,22 @@ update_visibility = ->
 reader_children = null
 reader_last_state = -1
 
+speak_revealed_clues = (index) ->
+	return unless me?.prefs?.tts and window.speechSynthesis and room.question
+	return if room.time_freeze or room.attempt
+	bundle = $('.bundle.active')
+	return unless bundle.length
+	words = room.question.replace(/[{}\*]/g, '').split(/\s+/)
+	spoken = bundle.data('tts_spoken') or 0
+	last = Math.min(index, words.length)
+	if last > spoken and /[.?!]["'\)]?$/.test(words[last - 1] or '')
+		phrase = words.slice(spoken, last).join(' ')
+		bundle.data('tts_spoken', last)
+		if phrase.length > 2
+			utterance = new SpeechSynthesisUtterance(phrase)
+			utterance.rate = 1.05
+			window.speechSynthesis.speak utterance
+
 updateTextPosition = ->
 	return unless room.question and room.timing and reader_children
 
@@ -1302,6 +1424,7 @@ updateTextPosition = ->
 		# console.log reader_children[word_index]
 
 	reader_last_state = index - 1
+	speak_revealed_clues(index)
 	# console.log index
 	# bundle = $('#history .bundle.active') 
 	# readout = bundle.find('.readout .well')

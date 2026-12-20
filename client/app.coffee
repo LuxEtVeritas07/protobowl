@@ -309,13 +309,14 @@ online_startup = ->
 			valid_attempts++
 			secure_socket = io.connect secure_url, {
 				"port": 443,
-				"connect timeout": connection_timeout,
-				"force new connection": true,
+				timeout: connection_timeout,
+				forceNew: true,
 				"secure": true
 			}
 			secure_socket.on 'connect', -> check_connection(secure_socket)
 			secure_socket.on 'connect_failed', -> check_exhaust(secure_socket)
 			secure_socket.on 'error', connection_error
+			secure_socket.on 'connect_error', connection_error
 		catch err
 			connection_error()
 
@@ -323,13 +324,14 @@ online_startup = ->
 		try
 			valid_attempts++
 
-			insecure_socket = io.connect insecure_url || location.hostname, {
-				"connect timeout": connection_timeout,
-				"force new connection": true
+			insecure_socket = io.connect insecure_url || location.origin, {
+				timeout: connection_timeout,
+				forceNew: true
 			}
 			insecure_socket.on 'connect', -> check_connection(insecure_socket)
 			insecure_socket.on 'connect_failed', -> check_exhaust(insecure_socket)
 			insecure_socket.on 'error', connection_error
+			insecure_socket.on 'connect_error', connection_error
 			console.log(insecure_socket)
 			
 		catch err
@@ -626,7 +628,14 @@ synchronize = (data) ->
 
 	renderUsers() if 'users' of data
 
-listen 'finish_question', (time) ->
+listen 'finish_question', (payload) ->
+	if typeof payload is 'object'
+		time = payload.time
+		if payload.answer
+			room.answer = payload.answer
+			$('.bundle.active').find('.answer').not('.done').replaceWith make_answer_element(payload.answer).addClass('done')
+	else
+		time = payload
 	del = time - room.begin_time
 	i = 0
 	i++ while del > room.cumulative[i]
@@ -700,7 +709,7 @@ test_latency = ->
 				label: "Reconnect",
 				class: "btn-primary",
 				callback: ->
-					sock.socket.reconnect()
+					sock.connect()
 					page_birthday = Date.now()
 			}
 		]
@@ -824,6 +833,6 @@ $("#disconnect").click (e) ->
 	e.preventDefault()
 
 $("#reconnect").click (e) ->
-	sock.socket.reconnect()
+	sock.connect()
 	e.preventDefault()
 	

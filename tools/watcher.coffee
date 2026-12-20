@@ -537,6 +537,8 @@ buildApplication = (force_update = false, target_override = false) ->
 			# compile_server()
 			scheduledUpdate = null
 			console.timeEnd("compile")
+			if process.env.PROTOBOWL_BUILD_ONCE
+				setTimeout (-> process.exit(0)), 150
 			return
 		error_message = ''
 			
@@ -599,6 +601,8 @@ buildApplication = (force_update = false, target_override = false) ->
 			scheduledUpdate = null
 			# clean up things
 			console.timeEnd("compile")
+			if process.env.PROTOBOWL_BUILD_ONCE
+				setTimeout (-> process.exit(0)), 150
 
 	console.time("compile")
 	fs.readFile 'client/protobowl.appcache', 'utf8', (err, data) ->

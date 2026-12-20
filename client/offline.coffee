@@ -11,7 +11,7 @@
 #= include ../shared/lib/porter.js
 #= include ../shared/lib/syllable.coffee
 #= include ../shared/names.coffee
-#= include ../shared/checker2.coffee
+#= include ../shared/checker3.js
 
 
 Questions = new IDBStore {
@@ -420,7 +420,7 @@ cache_update = (cb) ->
 	if cache_frame
 		cache_frame.postMessage 'CacheUpdate', '*'
 	else
-		console.error 'no cache window'
+		cache_listeners = []
 
 initialize_cache = ->
 	window.addEventListener "message", (evt) ->
@@ -435,7 +435,12 @@ initialize_cache = ->
 
 	cache_frame = frame.contentWindow
 
-initialize_cache() if applicationCache?
+
+if navigator.serviceWorker? and location.protocol in ['http:', 'https:']
+	navigator.serviceWorker.register('/sw.js').catch -> null
+
+# The iframe application-cache updater is obsolete in modern browsers.
+initialize_cache() if applicationCache? and protobowl_config?.development
 
 updater_socket = null
 
@@ -463,7 +468,7 @@ connect_updater = ->
 
 
 
-if (protobowl_config?.development and protobowl_config?.dev_port || location.hostname == "localhost") and window.WebSocket
+if protobowl_config?.development and window.WebSocket
 	connect_updater()
 
 

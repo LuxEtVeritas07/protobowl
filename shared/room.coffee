@@ -44,6 +44,7 @@ class QuizRoom
 		@realm = null
 
 		@answer_duration = 5 * 1000
+		@answer_reveal_delay = 250
 		@attempt_duration = 8 * 1000
 		@prompt_duration = 10 * 1000
 
@@ -68,6 +69,7 @@ class QuizRoom
 
 		@rate = 1000 * 60 / 5 / 200
 		@__timeout = {}
+		@__answer_timeout = null
 		@distribution = null
 
 		@freeze()
@@ -75,6 +77,12 @@ class QuizRoom
 		
 		@difficulty = ''
 		@category = ''
+		@subcategory = ''
+		@packet_difficulty = ''
+		@tournament = ''
+		@year_min = 0
+		@year_max = 0
+		@search_term = ''
 		@max_buzz = null
 		@attempt = null
 		@no_skip = true
@@ -153,6 +161,16 @@ class QuizRoom
 		active_count = 0
 		active_count++ for id, user of @users when user.active()
 		return active_count
+
+	question_filters: ->
+		{
+			subcategory: @subcategory,
+			packet_difficulty: @packet_difficulty,
+			tournament: @tournament,
+			year_min: @year_min,
+			year_max: @year_max,
+			search_term: @search_term
+		}
 
 	get_parameters: (type, difficulty, cb) -> # cb(difficulties, categories)
 		#  async version of get_difficulties and get_categories
@@ -242,12 +260,33 @@ class QuizRoom
 
 	set_time: (ts) -> @time_offset = @serverTime() - ts
 
-	freeze: -> @time_freeze = @time()
+	freeze: ->
+		@time_freeze = @time()
+		@clear_answer_reveal()
 
 	unfreeze: ->
 		if @time_freeze
 			@set_time @time_freeze
 			@time_freeze = 0
+			@schedule_answer_reveal()
+
+	answerVisible: ->
+		!!(@question and @end_time and @time() >= @end_time)
+
+	clear_answer_reveal: ->
+		clearTimeout @__answer_timeout if @__answer_timeout
+		@__answer_timeout = null
+
+	schedule_answer_reveal: ->
+		@clear_answer_reveal()
+		return unless @question and @end_time and !@time_freeze
+		delay = Math.max(0, @end_time - @time()) + (@answer_reveal_delay or 250)
+		@__answer_timeout = setTimeout =>
+			if @answerVisible()
+				@sync(3)
+			else
+				@schedule_answer_reveal()
+		, delay
 
 	timeout: (delay, callback) ->
 		@clear_timeout()
@@ -289,7 +328,10 @@ class QuizRoom
 				date: question.date,
 				group: question.group,
 				tags: question.tags,
-				round: question.round
+				round: question.round,
+				subcategory: question.subcategory,
+				packet_difficulty: question.packet_difficulty,
+				source: question.source
 			}
 			
 			@value = question.value || null
@@ -386,6 +428,7 @@ class QuizRoom
 		@begin_time = Math.round(now - new_duration * done - remainder)
 		# set the ending time
 		@end_time = Math.round(@begin_time + new_duration + @answer_duration)
+		@schedule_answer_reveal()
 
 		# test
 		@begin_time = 0 if isNaN(@begin_time)
@@ -393,8 +436,8 @@ class QuizRoom
 
 
 	finish: -> 
-		@emit 'finish_question', @time()
 		@set_time @end_time
+		@emit 'finish_question', { time: @time(), answer: @answer }
 
 	next: ->
 		return if @attempt or @time() <= @end_time
@@ -635,7 +678,11 @@ class QuizRoom
 				user
 
 		if level >= 3
-			data[attr] = this[attr] for attr in level3
+			for attr in level3
+				if attr is 'answer'
+					data.answer = if @answerVisible() then @answer else ''
+				else
+					data[attr] = this[attr]
 
 		if level >= 4
 			data[attr] = this[attr] for attr in level4
@@ -644,9 +691,13 @@ class QuizRoom
 			@reset_distribution() unless @distribution
 
 			# async stuff
-			@get_parameters @type, @difficulty, (difficulties, categories) =>
+			@get_parameters @type, @difficulty, (difficulties, categories, question_metadata = {}) =>
 				data.difficulties = difficulties
 				data.categories = categories
+				data.question_metadata = question_metadata
+				data.packet_difficulties = question_metadata.packet_difficulties || []
+				data.subcategory_map = question_metadata.subcategories || {}
+				data.tournaments = question_metadata.tournaments || []
 				
 				if @difficulty and @difficulty not in difficulties
 					@difficulty = ''

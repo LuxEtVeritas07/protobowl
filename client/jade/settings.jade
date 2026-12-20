@@ -16,6 +16,16 @@ div.span3.thumbnail
 						i.icon-group
 					select.input.teams
 						option(value="") Individual
+			div.expando
+				div.input-prepend
+					span.add-on(style="width:21px", title="Invite players", rel='tooltip')
+						i.icon-share
+					button.btn.input.invite-link Copy Invite Link
+			div.expando
+				div.input-prepend
+					span.add-on(style="width:21px", title="Persistent leaderboard", rel='tooltip')
+						i.icon-list-ol
+					button.btn.input.global-leaderboard Leaderboard
 			div.expando.reset-score(style="display:none")
 				div.input-prepend
 					span.add-on(style="width:21px", title="Reset my score", rel='tooltip')
@@ -45,6 +55,10 @@ div.span3.thumbnail
 				input.sounds(type="checkbox")
 				| Play sound on successful buzz
 
+			label.checkbox
+				input.tts(type="checkbox")
+				| Read clues aloud as they appear
+
 
 			div.lockvote(style="display:none;white-space:nowrap;")
 				label.checkbox
@@ -65,6 +79,29 @@ div.span3.thumbnail
 						i.icon-briefcase
 					select.padd-on.difficulties(style="width: 60px; border-right: 0")
 					select.input.categories(style="border-left: 0")
+			div.expando
+				div.input-prepend
+					span.add-on(style="width:21px", title="Packet difficulty/Subcategory", rel='tooltip')
+						i.icon-filter
+					select.padd-on.packet-difficulties(style="width: 72px; border-right: 0")
+					select.input.subcategories(style="border-left: 0")
+			div.expando.tournament-filter(style="display:none")
+				div.input-prepend
+					span.add-on(style="width:21px", title="Tournament", rel='tooltip')
+						i.icon-certificate
+					select.input.tournaments
+			div.expando
+				div.input-prepend
+					span.add-on(style="width:21px", title="Question search", rel='tooltip')
+						i.icon-search
+					input.input.search-term(type="text", placeholder="Search questions", maxlength="120")
+			div.expando.year-filter
+				div.input-prepend
+					span.add-on(style="width:21px", title="Year range", rel='tooltip')
+						i.icon-calendar
+					input.year-min(type="range", value="1990", min="1990", max="2025", style="width: 88px")
+					input.year-max(type="range", value="2025", min="1990", max="2025", style="width: 88px")
+				div.year-readout(style="font-size: 11px; text-align: center; opacity: 0.75") All years
 
 			div.custom-category(style="display:none")
 

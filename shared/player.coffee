@@ -677,9 +677,22 @@ class QuizPlayer
 			return
 		
 		if done or text is '(typing)'
-			# tell errybody!
 			@rate_limit()
-			@room.emit 'chat', packet
+			# Direct and team messages are recipient-filtered server-side. The
+			# client historically broadcast them and merely hid them in the UI.
+			if text[0] is '@'
+				direct = {}
+				teams = {}
+				for match in text.match(/!@([a-z0-9]+)/g) or []
+					direct[match.slice(2)] = true
+				for match in text.match(/\*@([^,]+)/g) or []
+					teams[match.slice(2).trim()] = true
+				for id, member of @room.users
+					member_team = member.team || 'individuals'
+					if id is @id or direct[id] or teams[member_team] or id[0] is '_'
+						member.emit 'chat', packet
+			else
+				@room.emit 'chat', packet
 
 			if @authorized('moderator') and text isnt '(typing)'
 				@modlog 'chat', text
@@ -808,6 +821,52 @@ class QuizPlayer
 			else
 				@verb "set category to #{data.toLowerCase() || 'potpourri'} (#{size} questions)"
 		
+	set_packet_difficulty: (data) ->
+		@touch()
+		return unless @authorized()
+		@room.packet_difficulty = data or ''
+		@room.sync(4)
+		@room.get_size (size) =>
+			@verb "set packet difficulty to #{data or 'everything'} (#{size} questions)"
+
+	set_subcategory: (data) ->
+		@touch()
+		return unless @authorized()
+		@room.subcategory = data or ''
+		@room.sync(4)
+		@room.get_size (size) =>
+			@verb "set subcategory to #{data or 'everything'} (#{size} questions)"
+
+	set_tournament: (data) ->
+		@touch()
+		return unless @authorized()
+		@room.tournament = data or ''
+		@room.sync(4)
+		@room.get_size (size) =>
+			@verb "set tournament to #{data or 'all tournaments'} (#{size} questions)"
+
+	set_search_term: (data) ->
+		@touch()
+		return unless @authorized()
+		@room.search_term = String(data or '').trim().slice(0, 120)
+		@room.sync(4)
+		@room.get_size (size) =>
+			@verb "set search filter to #{@room.search_term or 'nothing'} (#{size} questions)"
+
+	set_year_range: (data) ->
+		@touch()
+		return unless @authorized()
+		min_year = parseInt(data?.min or data?.year_min or 0, 10) or 0
+		max_year = parseInt(data?.max or data?.year_max or 0, 10) or 0
+		if min_year and max_year and min_year > max_year
+			[min_year, max_year] = [max_year, min_year]
+		@room.year_min = min_year
+		@room.year_max = max_year
+		@room.sync(4)
+		@room.get_size (size) =>
+			label = if min_year or max_year then "#{min_year or '...'}–#{max_year or '...'}" else 'all years'
+			@verb "set year range to #{label} (#{size} questions)"
+
 	set_max_buzz: (data) ->
 		@touch()
 		return unless @authorized()

@@ -2,7 +2,7 @@
 #= include ../shared/lib/levenshtein.js
 #= include ../shared/lib/porter.js
 #= include ../shared/lib/syllable.coffee
-#= include ../shared/checker2.coffee
+#= include ../shared/checker3.js
 
 testing = [
 	["The {Persistence} of {Memory}", "? persistance"],

@@ -33,31 +33,6 @@ auth_cookie = (new_cookie) ->
 
 auth_cookie()
 
-$(document).ready ->
-	if protobowl_config?.auth
-		navigator?.id?.watch {
-			loggedInUser: auth?.email,
-			onlogin: (ass) -> # this is a rather unfortunate variable name
-				assertion = ass
-				if connected() and has_connected
-					me.link {
-						assertion: assertion,
-						audience: location.protocol + '//' + location.host + '/'
-					}
-
-			onlogout: ->
-				assertion = null
-				if auth
-					verbAnnotation {verb: "logging out of the current authenticated session"}
-					switch_socket()
-					
-				auth_cookie(null)
-				
-
-			# onready: ->
-			# 	console.log 'now ready'
-		}
-
 logged_in = (data) ->
 	assertion = null
 	
@@ -69,7 +44,6 @@ logged_in = (data) ->
 
 	if data?.status isnt 'okay'
 		verbAnnotation verb: "server rejected login request: #{data?.reason}"
-		navigator?.id?.logout()
 		# console.log data
 		
 	else if data.cookie
@@ -105,17 +79,41 @@ switch_socket = ->
 	return unless sock
 	# console.log 'merpity werpity'
 	sock.hide_disconnect = true
-	sock.socket.disconnect()
+	sock.disconnect()
 	room.users = {}
-	sock.socket.reconnect()
+	sock.connect()
 	sock.hide_disconnect = false
 
 
+show_local_login = ->
+	form = """
+		<p>Sign in with an email address and password. New email addresses are registered automatically on this self-hosted server.</p>
+		<label>Email <input id="auth-email" type="email" autocomplete="email"></label>
+		<label>Password <input id="auth-password" type="password" autocomplete="current-password"></label>
+	"""
+	bootbox.dialog form, [
+		{
+			label: 'Cancel'
+			class: 'btn'
+		}
+		{
+			label: 'Sign In'
+			class: 'btn-primary'
+			callback: ->
+				email = $('#auth-email').val()
+				password = $('#auth-password').val()
+				if connected() and email and password.length >= 8
+					me.link {email, password}
+				true
+		}
+	]
+
 $("a[href='#signin']").click (e) ->
-	navigator?.id?.request()
+	show_local_login()
 	e.preventDefault()
 
 $("a[href='#logout']").click (e) ->
-	navigator?.id?.logout()
+	auth_cookie(null)
+	switch_socket()
 	e.preventDefault()
 

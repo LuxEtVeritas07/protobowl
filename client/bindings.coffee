@@ -124,6 +124,7 @@ $('.skipbtn').click skip
 $('.nextbtn').click next
 
 $('.buzzbtn').click ->
+	window.speechSynthesis.cancel() if window.speechSynthesis
 	$('.actionbar button').blur()
 	return if $('.buzzbtn').prop('disabled')
 	return if rate_limit_check()
@@ -243,7 +244,9 @@ findReferences = (text) ->
 			text = text.slice(name.length)
 			# changed = true
 			break
-	return [reconstructed.replace(/[\s,]*$/g, ''), text]
+	# Keep a comma after the recipient list so team names containing spaces
+	# have an unambiguous boundary before the message text.
+	return [reconstructed.replace(/\s*$/g, ''), text]
 
 protobot_engaged = false
 protobot_last = ''
@@ -496,6 +499,39 @@ $('.categories').change ->
 
 $('.difficulties').change -> me.set_difficulty $('.difficulties').val()
 
+$('.packet-difficulties').change -> me.set_packet_difficulty $('.packet-difficulties').val()
+
+$('.subcategories').change -> me.set_subcategory $('.subcategories').val()
+
+$('.tournaments').change -> me.set_tournament $('.tournaments').val()
+
+$('.invite-link').click (e) ->
+	link = location.origin + '/' + encodeURIComponent(room.name)
+	copy_finished = ->
+		verbAnnotation {verb: 'copied an invite link for this room'}
+	if navigator.clipboard?.writeText
+		navigator.clipboard.writeText(link).then copy_finished, -> window.prompt('Copy this invite link', link)
+	else
+		window.prompt('Copy this invite link', link)
+	e.preventDefault()
+
+$('.search-term').change -> me.set_search_term $('.search-term').val()
+
+$('.year-min,.year-max').on 'input', update_year_readout
+
+$('.year-min,.year-max').change ->
+	min_val = parseInt($('.year-min').val(), 10) or 0
+	max_val = parseInt($('.year-max').val(), 10) or 0
+	if min_val > max_val
+		[min_val, max_val] = [max_val, min_val]
+	min_bound = parseInt($('.year-min').prop('min'), 10) or min_val
+	max_bound = parseInt($('.year-max').prop('max'), 10) or max_val
+	payload =
+		min: if min_val <= min_bound then 0 else min_val
+		max: if max_val >= max_bound then 0 else max_val
+	me.set_year_range payload
+
+
 # Why should I clutter my mind with general information 
 # when I have men around me who can supply any knowledge I need?
 
@@ -526,6 +562,30 @@ $('.teams').change ->
 		
 	else
 		me.set_team $('.teams').val()
+
+
+$('.global-leaderboard').click ->
+	$.getJSON '/leaderboard.json', (rows) ->
+		wrapper = $('<div>')
+		if rows.length
+			table = $('<table>').addClass('table table-condensed')
+			table.append $('<thead>').append $('<tr>')
+				.append($('<th>').text('Player'))
+				.append($('<th>').text('Points'))
+				.append($('<th>').text('Correct'))
+				.append($('<th>').text('Wrong'))
+				.append($('<th>').text('Powers'))
+			for row in rows.slice(0, 25)
+				table.append $('<tr>')
+					.append($('<td>').text(row.name))
+					.append($('<td>').text(row.points))
+					.append($('<td>').text(row.correct))
+					.append($('<td>').text(row.wrong))
+					.append($('<td>').text(row.early))
+			wrapper.append table
+		else
+			wrapper.append $('<p>').text('No persistent results yet. Answer questions to establish the leaderboard.')
+		bootbox.dialog wrapper.html(), [{ label: 'Close', class: 'btn-primary' }]
 
 $('.multibuzz').change -> me.set_max_buzz (if $('.multibuzz')[0].checked then null else 1)
 
@@ -580,6 +640,11 @@ $('.movingwindow').change ->
 		me.pref 'movingwindow', 20
 	else
 		me.pref 'movingwindow', false
+
+$('.tts').change ->
+	enabled = $('.tts')[0].checked and !!window.speechSynthesis
+	me.pref 'tts', enabled
+	window.speechSynthesis.cancel() if !enabled and window.speechSynthesis
 
 $('.sounds').change -> 
 	me.pref 'sounds', $('.sounds')[0].checked
@@ -717,6 +782,15 @@ $(".leaderboard tbody tr").live 'click', (e) ->
 		}
 		$(this).popover 'toggle'
 
+
+$(document).on 'click', '.ignore-user', (e) ->
+	id = $(this).attr('data-ignore-user')
+	ignored = !is_ignored_user(id)
+	set_ignored_user id, ignored
+	verbAnnotation {verb: (if ignored then 'ignoring chat messages from ' else 'no longer ignoring ') + (room.users[id]?.name or 'that user')}
+	$(this).text(if ignored then 'Unignore' else 'Ignore').toggleClass('btn-warning', ignored)
+	e.preventDefault()
+	e.stopPropagation()
 
 if Modernizr.touch
 	$('.show-keyboard').hide()

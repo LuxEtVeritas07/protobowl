@@ -1,63 +1,66 @@
 {
-	"release": {
-		"less_compress": true,
-		"jade_pretty": false,
-		"jade_debug": false,
-
-		"source_maps": false,
-		"mangle_vars": true,
-		"js_minify": true,
-
-		"development": false,
-		"auth": false, 
-		"cache_breaker": true,
-		"webrtc": true,
-
-		"static": "/",
-		"sockets": [
-			["http://ocean.protobowl.com:80/", "https://ocean.protobowl.com:443/"], 
-			["http://ocean.protobowl.com:5566/"], 
-			["http://protobowl.nodejitsu.com:80/", "https://protobowl.nodejitsu.com:443/"], 
-			["http://cab.antimatter15.com:443/"], 
-			["http://dino.xvm.mit.edu:5566/"]
-		],
-		"samples": ["https://neotenic.github.io/protobowl-offline/qb-{0-30}.js"]
-	},
-	"debug2": {
-		"less_compress": true,
-		"jade_pretty": false,
-		"jade_debug": false,
-
-		"source_maps": false,
-		"mangle_vars": true,
-		"js_minify": true,
-
-		"development": false,
-		"auth": false, 
-		"cache_breaker": true,
-		"webrtc": true,
-
-		"static": "/",
-		"sockets": [["http://ocean.protobowl.com:443/"], ["http://protobowl.nodejitsu.com:80/", "https://protobowl.nodejitsu.com:443/"], ["http://cab.antimatter15.com:443/"], ["http://dino.xvm.mit.edu:5566/"]],
-		"samples": ["https://neotenic.github.io/protobowl-offline/qb-{0-30}.js"]
-	},
-	"debug": {
-		"less_compress": false,
-		"jade_pretty": true,
-		"jade_debug": true,
-
-		"source_maps": true,
-		"mangle_vars": false,
-		"js_minify": false,
-
-		"development": true,
-		"auth": false, 
-		"cache_breaker": false,
-		"webrtc": true,
-		
-		"static": "/",
-		"sockets": [["http://localhost:5566/"], ["http://192.168.1.100:5566/"]],
-		"samples": ["https://neotenic.github.io/protobowl-offline/qb-{0-30}.js"]
-	},
-	"target": "debug"
+  "release": {
+    "less_compress": true,
+    "jade_pretty": false,
+    "jade_debug": false,
+    "source_maps": false,
+    "mangle_vars": true,
+    "js_minify": true,
+    "development": false,
+    "auth": true,
+    "cache_breaker": true,
+    "webrtc": true,
+    "static": "/",
+    "sockets": [
+      [
+        ""
+      ]
+    ],
+    "samples": [
+      "/offline/qb-{0-1}.js"
+    ]
+  },
+  "debug2": {
+    "less_compress": true,
+    "jade_pretty": false,
+    "jade_debug": false,
+    "source_maps": false,
+    "mangle_vars": true,
+    "js_minify": true,
+    "development": false,
+    "auth": true,
+    "cache_breaker": true,
+    "webrtc": true,
+    "static": "/",
+    "sockets": [
+      [
+        ""
+      ]
+    ],
+    "samples": [
+      "/offline/qb-{0-1}.js"
+    ]
+  },
+  "debug": {
+    "less_compress": false,
+    "jade_pretty": true,
+    "jade_debug": true,
+    "source_maps": true,
+    "mangle_vars": false,
+    "js_minify": false,
+    "development": true,
+    "auth": true,
+    "cache_breaker": false,
+    "webrtc": true,
+    "static": "/",
+    "sockets": [
+      [
+        ""
+      ]
+    ],
+    "samples": [
+      "/offline/qb-{0-1}.js"
+    ]
+  },
+  "target": "release"
 }

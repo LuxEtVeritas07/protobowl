@@ -1,15 +1,12 @@
-link(rel="stylesheet", href="//netdna.bootstrapcdn.com/twitter-bootstrap/2.3.2/css/bootstrap-combined.min.css")
-div.container
-	h3 #{list.length} rooms archived
-	
-
-	ul.nav.nav-pills
-		li
-			a(href="/stalkermode") &larr; Stalkermode 
-	ul
-		each room in list
-			li
-				| #{room} 
-				if rooms[room]
-					| <b>active</b>
-				a(href="/#{room}?ninja") &rarr;
+doctype html
+html
+	head
+		meta(charset="utf-8")
+		title Archived rooms
+		style.
+			body{font-family:sans-serif;margin:2rem}
+	body
+		h1 Archived rooms (#{(list || []).length})
+		ul
+			each name in (list || [])
+				li= name
