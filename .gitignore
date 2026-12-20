@@ -18,3 +18,5 @@ data/.source-cache/
 metadata.log
 data/rooms.json
 data/rooms.json.tmp
+
+qanta-buzz.log
