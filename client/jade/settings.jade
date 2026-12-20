@@ -44,6 +44,9 @@ div.span3.thumbnail
 			label.checkbox
 				input.sounds(type="checkbox")
 				| Play sound on successful buzz
+			label.checkbox
+				input.tts(type="checkbox")
+				| Speak questions aloud
 
 
 			div.lockvote(style="display:none;white-space:nowrap;")
@@ -65,6 +68,27 @@ div.span3.thumbnail
 						i.icon-briefcase
 					select.padd-on.difficulties(style="width: 60px; border-right: 0")
 					select.input.categories(style="border-left: 0")
+
+			div.expando
+				div.input-prepend
+					span.add-on(style="width:21px", title="Difficulty mode", rel='tooltip')
+						i.icon-signal
+					select.input.difficulty-mode
+						option(value="exact") Exact level
+						option(value="max") Up to level
+						option(value="min") At least level
+			div.expando
+				div.input-prepend
+					span.add-on(style="width:21px", title="Packet/Tournament", rel='tooltip')
+						i.icon-book
+					select.input.tournaments
+			div.expando.year-filter
+				div.input-prepend
+					span.add-on(style="width:21px", title="Year range", rel='tooltip')
+						i.icon-calendar
+					input.year-min(type="range", min="2000", max="2025", value="2000", style="width: 85px")
+					input.year-max(type="range", min="2000", max="2025", value="2025", style="width: 85px")
+					span.year-range-label 2000-2025
 
 			div.custom-category(style="display:none")
 

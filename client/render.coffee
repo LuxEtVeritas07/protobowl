@@ -1,3 +1,20 @@
+stop_question_speech = ->
+	if window.speechSynthesis?
+		window.speechSynthesis.cancel()
+		room.__speaking_qid = null
+
+speak_current_question = ->
+	return unless me?.prefs?.tts and window.speechSynthesis? and window.SpeechSynthesisUtterance?
+	return unless room.question and room.qid and room.__speaking_qid isnt room.qid
+	window.speechSynthesis.cancel()
+	utterance = new SpeechSynthesisUtterance(room.question.replace(/\*/g, ' '))
+	wpm = Math.round(1000 * 60 / 5 / room.rate) if room.rate
+	utterance.rate = Math.max(0.7, Math.min(1.7, (wpm || 200) / 170))
+	room.__speaking_qid = room.qid
+	utterance.onend = ->
+		room.__speaking_qid = null if room.__speaking_qid is room.qid
+	window.speechSynthesis.speak(utterance)
+
 render_categories = ->
 	# turns out this function is quite slow
 
@@ -103,6 +120,16 @@ renderParameters = ->
 
 	for cat in room.categories
 		$('.categories')[0].options.add new Option(cat, cat)
+
+	$('.tournaments option').remove()
+	$('.tournaments')[0].options.add new Option('All packets', '')
+	for tournament in (room.tournaments || [])
+		$('.tournaments')[0].options.add new Option(tournament, tournament)
+
+	if room.years and room.years.length
+		min_year = room.years[0]
+		max_year = room.years[room.years.length - 1]
+		$('.year-min, .year-max').prop('min', min_year).prop('max', max_year)
 		
 	render_categories()
 
@@ -121,6 +148,22 @@ renderUpdate = ->
 
 	$('.categories').val room.category
 	$('.difficulties').val room.difficulty
+	$('.difficulty-mode').val room.difficulty_mode || 'exact'
+	$('.tournaments').val room.tournament || ''
+
+	min_bound = parseInt($('.year-min').prop('min'), 10)
+	max_bound = parseInt($('.year-max').prop('max'), 10)
+	min_bound = 2000 if isNaN(min_bound)
+	max_bound = 2025 if isNaN(max_bound)
+	year_min = room.year_min || min_bound
+	year_max = room.year_max || max_bound
+	unless $('.year-filter').data('editing')
+		$('.year-min').val year_min
+		$('.year-max').val year_max
+		$('.year-range-label').text "#{year_min}-#{year_max}"
+
+	update_active_answer()
+
 	$('.multibuzz').prop 'checked', !room.max_buzz
 	$('.allowskip').prop 'checked', !room.no_skip
 	$('.allowpause').prop 'checked', !room.no_pause
@@ -152,6 +195,7 @@ renderUpdate = ->
 
 		$('.livechat').prop 'checked', !!me.prefs.typing
 		$('.sounds').prop 'checked', !!me.prefs.sounds
+		$('.tts').prop 'checked', !!me.prefs.tts
 		$('.movingwindow').prop 'checked', !!me.prefs.movingwindow
 		$('.dorkmode').prop 'checked', !!me.prefs.noir
 		$('.lock').prop 'checked', !!me.lock
@@ -183,6 +227,7 @@ renderUpdate = ->
 		$('.motto').text('omg did you know im a ninja?')
 
 	if room.attempt
+		stop_question_speech()
 		guessAnnotation room.attempt
 
 	wpm = Math.round(1000 * 60 / 5 / room.rate)
@@ -342,6 +387,9 @@ renderTimer = ->
 				$('.buzzbtn').disable (ms < 0 or elapsed < 100)
 		if ms < 0
 			$('.bundle.active').addClass('revealed')
+			if !room.answer and (!room.__answer_requested or room.serverTime() - room.__answer_requested > 2000)
+				room.__answer_requested = room.serverTime()
+				me.reveal_answer?()
 			update_visibility()
 
 			ruling = $('.bundle.active').find('.ruling')
@@ -799,6 +847,27 @@ createUserStatSheet = (user, full) ->
 	
 	fullrow "Last Seen", "<span style='font-size:x-small'>#{formatRelativeTime(user.last_action)}</span>"
 	
+	if full and user.history and user.history.length > 1
+		series = user.history.concat([user.score()]).slice(-60)
+		min_score = Math.min.apply(Math, series)
+		max_score = Math.max.apply(Math, series)
+		spread = Math.max(1, max_score - min_score)
+		points = []
+		for value, index in series
+			x = 100 * index / Math.max(1, series.length - 1)
+			y = 28 - 24 * (value - min_score) / spread
+			points.push "#{x.toFixed(1)},#{y.toFixed(1)}"
+		sparkline = "<svg width='100' height='30' viewBox='0 0 100 30'><polyline fill='none' stroke='#468847' stroke-width='2' points='#{points.join(' ')}'/></svg>"
+		row "Trend", sparkline
+
+	if full and user.id isnt me.id
+		ignored_users = me.prefs.ignored_users || {}
+		ignore_button = $('<button>')
+			.addClass('btn btn-mini ignore-user')
+			.data('id', user.id)
+			.text(if ignored_users[user.id] then 'Unignore chat' else 'Ignore chat')
+		row "Chat", ignore_button
+
 	if full and user.id isnt me.id and me.authorized('moderator')
 		line = $('<span>')
 		line.append admin_panel(user.id, true)
@@ -872,6 +941,7 @@ changeQuestion = ->
 	#merge the text nodes, perhaps for performance reasons
 	bundle = createBundle().width($('#history').width()) #.css('display', 'none')
 	bundle.addClass 'active'
+	speak_current_question()
 
 
 	$('#history').prepend bundle.hide()
@@ -1130,6 +1200,34 @@ create_report_form = (info) ->
 
 # word_archive = 'a,at,one,this,ideas,method,divided,thirteen,developed,government,mercenaries,observations,phenomenology,counterexample,epistemological'.split(',')
 
+html_escape = (text) ->
+	(text + '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+
+build_answer_parts = (answer_text) ->
+	answer = $('<li>').addClass('pull-right answer')
+	pad_answer = $('<li>').addClass('pull-right answer')
+	padding_text = rewrite_word(answer_text || '')
+
+	if (answer_text + '').indexOf('{') == -1
+		answer.text(answer_text || '').css('font-weight', 'bold')
+		pad_answer.text(padding_text).css('font-weight', 'bold')
+	else
+		answer.html(html_escape(answer_text || '').replace(/\{/g, '<span class="bold">').replace(/\}/g, '</span>'))
+		pad_answer.html(html_escape(padding_text).replace(/\{/g, '<span class="bold">').replace(/\}/g, '</span>'))
+
+	pad_answer.data('actual_answer', answer)
+	return [answer, pad_answer]
+
+update_active_answer = ->
+	bundle = $('.bundle.active')
+	return unless bundle.length and room.answer
+	info = bundle.data('info')
+	return unless info and info.answer isnt room.answer
+	info.answer = room.answer
+	[answer, pad_answer] = build_answer_parts(room.answer)
+	bundle.find('.breadcrumb .answer').first().replaceWith(pad_answer)
+	update_visibility()
+
 create_bundle = (info) ->
 	bundle = $('<div>').addClass('bundle')
 		.addClass("qid-#{info.qid}")
@@ -1211,23 +1309,7 @@ create_bundle = (info) ->
 		e.stopPropagation()
 		e.preventDefault()
 	
-	answer = $('<li>').addClass('pull-right answer')
-	pad_answer = $('<li>').addClass('pull-right answer')
-	padding_text = rewrite_word(info.answer)
-
-	# text = info.answer.replace /[a-z]+/gi, (e) ->
-	# 	next = word_archive[e.length - 1]
-	# 	word_archive[e.length - 1] = e if Math.random() > 0.5
-	# 	return next || e
-	if (info.answer + '').indexOf('{') == -1
-		answer.text(info.answer).css('font-weight', 'bold')
-		pad_answer.text(padding_text).css('font-weight', 'bold')
-	else
-		answer.html(info.answer.replace(/\{/g, '<span class="bold">').replace(/\}/g, '</span>'))
-		pad_answer.html(padding_text.replace(/\{/g, '<span class="bold">').replace(/\}/g, '</span>'))
-
-	pad_answer.data('actual_answer', answer)
-	
+	[answer, pad_answer] = build_answer_parts(info.answer)
 	breadcrumb.append pad_answer
 	readout = $('<div>').addClass('readout')
 	well = $('<div>').addClass('well').appendTo(readout)

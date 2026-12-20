@@ -11,6 +11,7 @@
 #= include ../shared/lib/porter.js
 #= include ../shared/lib/syllable.coffee
 #= include ../shared/names.coffee
+#= include ../shared/question-utils.js
 #= include ../shared/checker2.coffee
 
 
@@ -122,13 +123,16 @@ load_sample = (url, cb = ->) ->
 import_batch = ->
 	for i in [0..10]
 		for key, val of QUESTION_DB
-			question = val.shift()
-			continue unless question
+			raw_question = val.shift()
+			continue unless raw_question
+			question = QuestionUtils.normalizeQuestion(raw_question)
 			import_question {
-				qid: question._id.$oid,
+				qid: question.qid,
 				answer: question.answer,
 				category: question.category,
+				subcategory: question.subcategory,
 				difficulty: question.difficulty,
+				difficulty_rank: question.difficulty_rank,
 				inc_random: Math.random(),
 				seen: 0,
 				bookmarked: 0,
@@ -233,6 +237,16 @@ import_legacy_bookmarks = ->
 	
 
 
+same_active_question = (item) ->
+	return false unless room.question and item
+	if room.qid and item.qid is room.qid
+		return true
+	if room.answer and QuestionUtils.canonicalAnswerKey(room.answer) is QuestionUtils.canonicalAnswerKey(item.answer)
+		return true
+	current_text = QuestionUtils.stripDiacritics(room.question).toLowerCase().replace(/\W+/g, '').slice(0, 160)
+	item_text = QuestionUtils.stripDiacritics(item.question || '').toLowerCase().replace(/\W+/g, '').slice(0, 160)
+	return current_text.length > 40 and current_text is item_text
+
 render_search = ->
 	box = $("#whale input")
 	query = new RegExp(box.val().split(/\ ?\,\ ?/).map(RegExp.quote).join('.*'), 'i')
@@ -319,7 +333,7 @@ render_search = ->
 			
 		else
 			# console.log item
-			is_match = JSON.stringify(item).match(query) and room.qid isnt item.qid and room.answer isnt item.answer
+			is_match = JSON.stringify(item).match(query) and room.qid isnt item.qid and room.answer isnt item.answer and !same_active_question(item)
 			if is_match
 				match_count++
 			if $("#bookmarks .qid-#{item.qid}").length
@@ -463,7 +477,7 @@ connect_updater = ->
 
 
 
-if (protobowl_config?.development and protobowl_config?.dev_port || location.hostname == "localhost") and window.WebSocket
+if (protobowl_config?.development and protobowl_config?.dev_port || location.hostname == "localhost") and window.WebSocket and applicationCache?
 	connect_updater()
 
 
@@ -507,6 +521,54 @@ if location.pathname is '/new'
 
 offline_questions = []
 count_cache = null
+offline_filter_options = (type, diff, cat, extra = {}) ->
+	if type is 'scibowl'
+		type = 'qb'
+		cat = 'Science'
+	filters = {
+		type: type,
+		difficulty: diff,
+		yearMin: room.year_min,
+		yearMax: room.year_max,
+		tournament: room.tournament,
+		difficultyMode: room.difficulty_mode
+	}
+	for key, value of extra
+		filters[key] = value
+	if typeof cat is 'string' and cat.length > 0
+		filters.category = cat
+	filters
+
+advanced_offline_filters = (type, cat) ->
+	type is 'scibowl' or room.tournament or room.year_min or room.year_max or (room.difficulty_mode and room.difficulty_mode isnt 'exact')
+
+matches_offline_category = (question, cat, type) ->
+	return true if type is 'scibowl'
+	if typeof cat is 'object'
+		(cat[question.category] || 0) > 0
+	else if typeof cat is 'string' and cat.length > 0
+		question.category is cat
+	else
+		true
+
+metadata_cache = null
+scan_question_metadata = (cb) ->
+	return cb() if metadata_cache
+	tournaments = {}
+	years = {}
+	Questions.iterate (item) ->
+		return unless item
+		tournaments[item.tournament] = 1 if item.tournament
+		years[item.year] = 1 if item.year
+	, {
+		onEnd: ->
+			metadata_cache = {
+				tournaments: (name for name of tournaments).sort(),
+				years: (parseInt(year, 10) for year of years).sort (a, b) -> a - b
+			}
+			cb()
+	}
+
 
 
 # load_questions = (cb) ->
@@ -545,7 +607,8 @@ load_questions = (cb) ->
 		find_question 'morptasm', ->
 			recursive_counts ['type', 'difficulty', 'category'], {}, (layers) ->
 				count_cache = layers
-				cb()
+				count_cache.scibowl = count_cache.qb unless count_cache.scibowl
+				scan_question_metadata cb
 
 
 recursive_counts = (attributes, criterion, cb) ->
@@ -640,24 +703,42 @@ recursive_counts = (attributes, criterion, cb) ->
 						next_slice()
 		next_slice()
 
-count_questions = (type, difficulty, category, cb) ->
+count_questions = (type, difficulty, category, cb, extra) ->
+	if advanced_offline_filters(type, category) or extra
+		filters = offline_filter_options(type, difficulty, category, extra)
+		count_sum = 0
+		Questions.iterate (item) ->
+			return unless item
+			question = QuestionUtils.normalizeQuestion(item)
+			if matches_offline_category(question, category, type) and QuestionUtils.questionMatchesFilters(question, filters)
+				count_sum++
+		, {
+			onEnd: -> cb(count_sum)
+		}
+		return
+
 	all_cats = get_categories(type)
 	all_diffs = get_difficulties(type)
 	count_sum = 0
 	search_cats = [category]
 	if typeof category is "object"
 		search_cats = (cat for cat, count of category when count > 0)
-	# console.log 'cats', search_cats
 	for cat in all_cats
 		for diff in all_diffs
 			continue if difficulty and diff != difficulty
 			continue if category and cat not in search_cats
-			
 			safe_count = count_cache[type]?.difficulty[diff]?.category[cat]?.count
-			# console.log 'count of ',diff, cat, safe_count
 			count_sum += (safe_count || 0)
 
 	cb(count_sum)
+
+current_question_filters = ->
+	{
+		yearMin: room.year_min,
+		yearMax: room.year_max,
+		tournament: room.tournament,
+		difficultyMode: room.difficulty_mode
+	}
 
 get_question = (type, difficulty, category, cb) ->
 	# console.log 'trying to get question'
@@ -668,6 +749,27 @@ get_question = (type, difficulty, category, cb) ->
 		return
 
 	# console.log 'loaded count cache'
+
+	if advanced_offline_filters(type, category)
+		filters = offline_filter_options(type, difficulty, category)
+		chosen = null
+		matches = 0
+		Questions.iterate (item) ->
+			return unless item
+			question = QuestionUtils.normalizeQuestion(item)
+			if matches_offline_category(question, category, type) and QuestionUtils.questionMatchesFilters(question, filters)
+				matches++
+				chosen = item if Math.random() < 1 / matches
+		, {
+			onEnd: ->
+				if chosen
+					chosen.seen++
+					chosen.inc_random += Math.random() + 1
+					Questions.put chosen
+				cb chosen, get_difficulties(type), get_categories(type)
+			onError: -> cb null, get_difficulties(type), get_categories(type)
+		}
+		return
 
 	# unless typeof offline_questions[0] is 'object'
 	# 	setTimeout ->
@@ -710,6 +812,7 @@ get_question = (type, difficulty, category, cb) ->
 		Questions.iterate (item, cursor, tranny) ->
 			
 			# return unless item
+			return unless QuestionUtils.questionMatchesFilters(item, current_question_filters())
 			item.seen++
 			item.inc_random += Math.random() + 1
 			Questions.put item
@@ -721,6 +824,7 @@ get_question = (type, difficulty, category, cb) ->
 			order: 'ASC',
 			keyRange: Questions.makeKeyRange {
 				lower: [type, difficulty, category, 0]
+				upper: [type, difficulty, category, Infinity]
 			}
 			onEnd: ->
 				cb null, get_difficulties(type), get_categories(type)

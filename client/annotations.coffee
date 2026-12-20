@@ -355,6 +355,8 @@ guessAnnotation = ({session, text, user, done, correct, interrupt, early, prompt
 	return line
 
 chatAnnotation = ({session, text, user, done, time}) ->
+	if me?.prefs?.ignored_users?[user]
+		return $('<p>').hide()
 	if !session
 		session = 'auto-'+Math.random().toString(36).slice(3)
 	id = user + '-' + session

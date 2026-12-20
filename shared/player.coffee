@@ -704,13 +704,19 @@ class QuizPlayer
 		@touch()
 		@room.next()
 
+	reveal_answer: ->
+		@touch()
+		return if @room.attempt or !@room.question or @room.time() < @room.end_time
+		@rate_limit()
+		@room.sync(3)
+
 	finish: ->
 		@touch()
 		return if @attempt or @room.no_skip or @room.time() >= @room.end_time or @room.time_freeze
 	
 		@verb 'skipped to the end of a question'
 		@room.finish()
-		@room.sync()
+		@room.sync(3)
 
 	preempt: ->
 		@touch()
@@ -807,6 +813,43 @@ class QuizPlayer
 				@verb "enabled a custom category distribution (#{size} questions)"
 			else
 				@verb "set category to #{data.toLowerCase() || 'potpourri'} (#{size} questions)"
+
+	set_difficulty_mode: (data) ->
+		@touch()
+		return unless @authorized()
+		return unless data in ['exact', 'max', 'min']
+		@room.difficulty_mode = data
+		@room.sync(1)
+		@room.get_size (size) =>
+			label = {exact: 'exactly', max: 'at most', min: 'at least'}[data]
+			@verb "set difficulty matching to #{label} the selected level (#{size} questions)"
+
+	set_tournament: (data) ->
+		@touch()
+		return unless @authorized()
+		@room.tournament = data || ''
+		@room.sync(1)
+		@room.get_size (size) =>
+			@verb "set packet filter to #{@room.tournament || 'all packets'} (#{size} questions)"
+
+	set_year_range: (data) ->
+		@touch()
+		return unless @authorized()
+		return unless data
+		min_year = parseInt(data.min, 10)
+		max_year = parseInt(data.max, 10)
+		min_year = null if isNaN(min_year)
+		max_year = null if isNaN(max_year)
+		if min_year and max_year and min_year > max_year
+			[min_year, max_year] = [max_year, min_year]
+		@room.year_min = min_year
+		@room.year_max = max_year
+		@room.sync(1)
+		@room.get_size (size) =>
+			if min_year or max_year
+				@verb "set year filter to #{min_year or 'the beginning'}-#{max_year or 'the present'} (#{size} questions)"
+			else
+				@verb "cleared the year filter (#{size} questions)"
 		
 	set_max_buzz: (data) ->
 		@touch()

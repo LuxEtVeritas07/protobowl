@@ -422,9 +422,9 @@ class QuizRoomSlave extends QuizRoom
 		@load_questions ->
 			get_parameters(type, difficulty, cb)
 
-	count_questions: (type, difficulty, category, cb) ->
+	count_questions: (type, difficulty, category, cb, extra) ->
 		@load_questions ->
-			count_questions(type, difficulty, category, cb)
+			count_questions(type, difficulty, category, cb, extra)
 
 	get_question: (cb) ->
 		@load_questions =>
@@ -571,6 +571,8 @@ synchronize = (data) ->
 				addImportant($("<div>").html('<strong>Warning</strong> You are currently connected to a server which is not registered as this room\'s proper realm.').addClass('alert'))
 		
 
+	new_question = 'qid' of data and data.qid isnt room.qid
+	room.answer = '' if new_question and 'answer' not of data
 	room[attr] = val for attr, val of data when attr not in blacklist
 
 	if connected()
