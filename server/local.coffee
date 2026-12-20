@@ -2,10 +2,16 @@ fs = require 'fs'
 path = require 'path'
 zlib = require 'zlib'
 https = require 'https'
+os = require 'os'
+crypto = require 'crypto'
 QuestionUtils = require '../shared/question-utils'
 
-questions = []
+row_fd = null
+row_offsets = []
+question_meta = []
 question_ids = {}
+question_cache = {}
+question_cache_order = []
 queues = {}
 initialized = false
 loading_remote = false
@@ -25,20 +31,89 @@ default_database = ->
 		return candidate if fs.existsSync(candidate)
 	candidates[0]
 
-add_question = (raw) ->
+interned_strings = {}
+intern_string = (value) ->
+	return value unless value
+	key = value + ''
+	interned_strings[key] = key unless interned_strings[key]
+	interned_strings[key]
+
+cache_question = (index, question) ->
+	unless question_cache[index]
+		question_cache_order.push index
+	question_cache[index] = question
+	while question_cache_order.length > 500
+		old_index = question_cache_order.shift()
+		delete question_cache[old_index] unless old_index is index
+	question
+
+parse_row = (index) ->
+	return question_cache[index] if question_cache[index]
+	start = row_offsets[index]
+	end = row_offsets[index + 1]
+	return null unless row_fd? and start? and end? and end > start
+	length = end - start
+	buffer = Buffer.allocUnsafe(length)
+	fs.readSync(row_fd, buffer, 0, length, start)
+	line = buffer.toString('utf8').trim()
+	return null unless line
+	question = QuestionUtils.normalizeQuestion(JSON.parse(line))
+	question.qid = "local-#{index + 1}" unless question.qid
+	cache_question(index, question)
+
+question_cache_file = (file, data) ->
+	return file unless /\.gz$/.test(file)
+	stat = fs.statSync(file)
+	key = crypto.createHash('sha1').update("#{file}:#{stat.size}:#{stat.mtimeMs}").digest('hex')
+	cache_file = path.join(os.tmpdir(), "protobowl-questions-#{key}.jsonl")
+	unless fs.existsSync(cache_file) and fs.statSync(cache_file).size is data.length
+		temporary = cache_file + '.tmp'
+		fs.writeFileSync temporary, data
+		fs.renameSync temporary, cache_file
+	cache_file
+
+add_question_meta = (raw, index) ->
 	question = QuestionUtils.normalizeQuestion(raw)
-	return unless question.question and question.answer
-	question.qid = "local-#{questions.length + 1}" unless question.qid
-	questions.push question
-	question_ids[question.qid] = question
+	return false unless question.question and question.answer
+	question.qid = "local-#{index + 1}" unless question.qid
+	question_ids[question.qid] = index
+	question_meta.push {
+		category: intern_string(question.category),
+		difficulty: intern_string(question.difficulty),
+		round: intern_string(question.round),
+		tournament: intern_string(question.tournament),
+		type: intern_string(question.type),
+		year: question.year
+	}
+	true
 
 load_database_file = (file) ->
 	data = fs.readFileSync file
 	data = zlib.gunzipSync(data) if /\.gz$/.test(file)
+	row_offsets = []
+	question_meta = []
+	question_ids = {}
+	question_cache = {}
+	question_cache_order = []
+	queues = {}
+	position = 0
 	count = 0
-	for line in data.toString('utf8').split(/\r?\n/) when line.trim()
-		add_question JSON.parse(line)
-		count++
+	while position < data.length
+		newline = data.indexOf(10, position)
+		newline = data.length if newline is -1
+		row_offsets.push position
+		position = newline + 1
+	row_offsets.push data.length
+	for row_index in [0...row_offsets.length - 1]
+		start = row_offsets[row_index]
+		end = row_offsets[row_index + 1]
+		line = data.toString('utf8', start, end).trim()
+		if line and add_question_meta(JSON.parse(line), row_index)
+			count++
+		else
+			question_meta.push null
+	row_file = question_cache_file(file, data)
+	row_fd = fs.openSync(row_file, 'r')
 	console.log "loaded #{count} local questions from #{file}"
 
 finish_loading = ->
@@ -74,11 +149,11 @@ initialize_remote = (cb) ->
 	ready_callbacks.push cb if cb
 	return if initialized
 	try
-		load_database_file default_database() if questions.length is 0 and fs.existsSync(default_database())
+		load_database_file default_database() if question_meta.length is 0 and fs.existsSync(default_database())
 	catch err
 		console.error 'could not load bundled question database', err
 
-	if questions.length is 0 and process.env.PROTOBOWL_QUESTIONS_URL
+	if question_meta.length is 0 and process.env.PROTOBOWL_QUESTIONS_URL
 		destination = path.join(__dirname, '..', 'data', 'downloaded-questions.jsonl.gz')
 		download_database process.env.PROTOBOWL_QUESTIONS_URL, destination
 	else
@@ -86,13 +161,13 @@ initialize_remote = (cb) ->
 
 listProps = (prop) ->
 	propmap = {}
-	for q in questions
+	for q in question_meta when q
 		propmap[q[prop]] = 1 if q[prop]
 	return (p for p of propmap).sort()
 
 listYears = ->
 	years = {}
-	years[q.year] = 1 for q in questions when q.year
+	years[q.year] = 1 for q in question_meta when q and q.year
 	return (parseInt(year, 10) for year of years).sort (a, b) -> a - b
 
 category_for_distribution = (cat) ->
@@ -119,14 +194,19 @@ build_filters = (type, diff, cat, extra = {}) ->
 	filters.difficulty = diff if diff
 	filters
 
-filterQuestions = (type, diff, cat, extra) ->
+filterIndexes = (type, diff, cat, extra) ->
 	filters = build_filters(type, diff, cat, extra)
-	questions.filter (q) ->
-		return false unless QuestionUtils.questionMatchesFilters(q, filters)
+	matches = []
+	for q, index in question_meta
+		continue unless q and QuestionUtils.questionMatchesFilters(q, filters)
 		if cat and typeof cat is 'object'
-			(cat[q.category] || 0) > 0
+			matches.push index if (cat[q.category] || 0) > 0
 		else
-			true
+			matches.push index
+	matches
+
+filterQuestions = (type, diff, cat, extra) ->
+	(parse_row(index) for index in filterIndexes(type, diff, cat, extra))
 
 fisher_yates = (i) ->
 	return [] if i is 0
@@ -142,7 +222,7 @@ filter_key = (type, diff, cat, extra = {}) ->
 queue_for = (type, diff, cat, extra) ->
 	key = filter_key(type, diff, cat, extra)
 	if !queues[key] or queues[key].length is 0
-		filtered = filterQuestions(type, diff, cat, extra)
+		filtered = filterIndexes(type, diff, cat, extra)
 		queues[key] = (filtered[index] for index in fisher_yates(filtered.length))
 	queues[key]
 
@@ -200,7 +280,7 @@ get_types = -> ['qb', 'scibowl']
 count_questions = (type, diff, cat, cb, extra) ->
 	if typeof cb isnt 'function' and typeof extra is 'function'
 		[cb, extra] = [extra, cb]
-	cb filterQuestions(type, diff, cat, extra).length
+	cb filterIndexes(type, diff, cat, extra).length
 
 get_categories = (type) -> listProps('category')
 
@@ -215,14 +295,14 @@ get_tournaments = (type) -> listProps('tournament')
 get_parameters = (type, difficulty, cb) ->
 	cb get_difficulties(type), get_categories(type), get_tournaments(type), listYears()
 
-get_by_id = (id, cb) -> cb question_ids[id] || null
+get_by_id = (id, cb) -> cb parse_row(question_ids[id]) || null
 
 get_question = (type, diff, cat, cb, extra) ->
 	if typeof cb isnt 'function' and typeof extra is 'function'
 		[cb, extra] = [extra, cb]
 	cat = category_for_distribution(cat) if cat and typeof cat is 'object'
 	queue = queue_for(type, diff, cat, extra)
-	cb queue.shift() || null
+	cb parse_row(queue.shift()) || null
 
 exports.get_by_id = get_by_id
 exports.get_question = get_question
