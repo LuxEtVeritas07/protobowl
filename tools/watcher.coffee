@@ -525,6 +525,12 @@ buildApplication = (force_update = false, target_override = false) ->
 				
 
 
+	finish_build_once = ->
+		if process.env.PROTOBOWL_BUILD_ONCE is '1'
+			setTimeout ->
+				process.exit(0)
+			, 100
+
 	saveFiles = ->		
 		# clean up the jade stuff
 		fs.unlink 'client/jade/_compiled.js', (err) ->
@@ -537,6 +543,7 @@ buildApplication = (force_update = false, target_override = false) ->
 			# compile_server()
 			scheduledUpdate = null
 			console.timeEnd("compile")
+			finish_build_once()
 			return
 		error_message = ''
 			
@@ -599,6 +606,7 @@ buildApplication = (force_update = false, target_override = false) ->
 			scheduledUpdate = null
 			# clean up things
 			console.timeEnd("compile")
+			finish_build_once()
 
 	console.time("compile")
 	fs.readFile 'client/protobowl.appcache', 'utf8', (err, data) ->

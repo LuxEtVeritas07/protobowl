@@ -496,6 +496,16 @@ $('.categories').change ->
 
 $('.difficulties').change -> me.set_difficulty $('.difficulties').val()
 
+$('.packet-difficulties').change -> me.set_packet_difficulty $('.packet-difficulties').val()
+
+update_year_range = ->
+	me.set_year_range {
+		min: $('.year-min').val(),
+		max: $('.year-max').val()
+	}
+
+$('.year-min, .year-max').change update_year_range
+
 # Why should I clutter my mind with general information 
 # when I have men around me who can supply any knowledge I need?
 

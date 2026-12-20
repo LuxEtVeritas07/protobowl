@@ -11,6 +11,7 @@
 #= include ./plugins.coffee
 
 #= include ./auth.coffee
+#= include ../shared/answerline.coffee
 #= include ../shared/player.coffee
 #= include ../shared/room.coffee
 
@@ -309,13 +310,14 @@ online_startup = ->
 			valid_attempts++
 			secure_socket = io.connect secure_url, {
 				"port": 443,
-				"connect timeout": connection_timeout,
-				"force new connection": true,
+				timeout: connection_timeout,
+				forceNew: true,
 				"secure": true
 			}
 			secure_socket.on 'connect', -> check_connection(secure_socket)
 			secure_socket.on 'connect_failed', -> check_exhaust(secure_socket)
 			secure_socket.on 'error', connection_error
+			secure_socket.on 'connect_error', connection_error
 		catch err
 			connection_error()
 
@@ -323,13 +325,14 @@ online_startup = ->
 		try
 			valid_attempts++
 
-			insecure_socket = io.connect insecure_url || location.hostname, {
-				"connect timeout": connection_timeout,
-				"force new connection": true
+			insecure_socket = io.connect insecure_url || (location.protocol + "//" + location.host), {
+				timeout: connection_timeout,
+				forceNew: true
 			}
 			insecure_socket.on 'connect', -> check_connection(insecure_socket)
 			insecure_socket.on 'connect_failed', -> check_exhaust(insecure_socket)
 			insecure_socket.on 'error', connection_error
+			insecure_socket.on 'connect_error', connection_error
 			console.log(insecure_socket)
 			
 		catch err
@@ -419,18 +422,28 @@ class QuizRoomSlave extends QuizRoom
 	check_answer: (attempt, answer, question) -> checkAnswer(attempt, answer, question) 
 
 	get_parameters: (type, difficulty, cb) ->
-		@load_questions ->
-			get_parameters(type, difficulty, cb)
+		@load_questions =>
+			get_parameters(type, difficulty, cb, @filter_options())
 
 	count_questions: (type, difficulty, category, cb) ->
+		@load_questions =>
+			count_questions(type, difficulty, category, cb, @filter_options())
+
+
+	get_packet_difficulties: (type, cb) ->
 		@load_questions ->
-			count_questions(type, difficulty, category, cb)
+			get_packet_difficulties(type, cb)
+
+	get_year_bounds: (type, cb) ->
+		@load_questions ->
+			get_year_bounds(type, cb)
 
 	get_question: (cb) ->
 		@load_questions =>
 			category = (if @category is 'custom' then @distribution else @category)
-			get_question @type, @difficulty, category, (question) =>
+			question_cb = (question) =>
 				cb(question || error_question)
+			get_question @type, @difficulty, category, question_cb, @filter_options()
 
 	deserialize: (data) ->
 		blacklist = ['users', 'attempt', 'generating_question', 'acl']
@@ -468,6 +481,7 @@ listen = (name, fn) -> me.__listeners[name] = fn
 listen 'echo', (data, fn) -> fn 'alive'
 listen 'application_update', -> cache_update?()
 listen 'force_application_update', -> cache_update?() # there is no longer a functional difference between force and non force
+listen 'transport_upgrade', -> $('#polling').slideUp()
 listen 'impending_doom', -> impending_doom()
 listen 'shadowban', (url) -> 
 	shadowbanned = true
@@ -559,6 +573,50 @@ sync_offsets = []
 latency_log = []
 last_freeze = -1
 
+active_answer_shield_key = 'protobowl_active_answer_shields'
+
+question_shield_key = (text) ->
+	(text || '').toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 160)
+
+read_active_answer_shields = ->
+	shields = {}
+	try
+		shields = JSON.parse(localStorage[active_answer_shield_key] || '{}') || {}
+	catch err
+		shields = {}
+	now = Date.now()
+	changed = false
+	for qid, shield of shields
+		if !shield or !shield.expires or shield.expires < now
+			delete shields[qid]
+			changed = true
+	if changed
+		try
+			localStorage[active_answer_shield_key] = JSON.stringify(shields)
+	shields
+
+update_active_answer_shield = ->
+	return unless room?.qid and room?.question
+	shields = read_active_answer_shields()
+	if room.answer
+		delete shields[room.qid]
+	else
+		shields[room.qid] = {
+			expires: Date.now() + 1000 * 60 * 10,
+			question: question_shield_key(room.question)
+		}
+	try
+		localStorage[active_answer_shield_key] = JSON.stringify(shields)
+
+window.shielded_cached_answer = (item) ->
+	return false unless item
+	shields = read_active_answer_shields()
+	return true if shields[item.qid]
+	item_key = question_shield_key(item.question)
+	for qid, shield of shields
+		return true if shield?.question and shield.question is item_key
+	false
+
 synchronize = (data) ->
 	blacklist = ['real_time', 'users']
 	
@@ -607,6 +665,7 @@ synchronize = (data) ->
 	$('body').toggleClass('offline', !connected())
 
 	renderParameters() if 'difficulties' of data
+	update_active_answer_shield()
 	renderUpdate()
 	renderPartial()
 	render_admin_panel()
@@ -625,6 +684,14 @@ synchronize = (data) ->
 
 
 	renderUsers() if 'users' of data
+
+listen 'reveal_answer', (data) ->
+	if data and data.qid is room.qid
+		room.answer = data.answer
+		update_active_answer_shield()
+		update_visibility()
+		find_question room.qid, (question) ->
+			update_question_cache?(question)
 
 listen 'finish_question', (time) ->
 	del = time - room.begin_time
@@ -700,7 +767,8 @@ test_latency = ->
 				label: "Reconnect",
 				class: "btn-primary",
 				callback: ->
-					sock.socket.reconnect()
+					sock.disconnect()
+					sock.connect()
 					page_birthday = Date.now()
 			}
 		]
@@ -824,6 +892,7 @@ $("#disconnect").click (e) ->
 	e.preventDefault()
 
 $("#reconnect").click (e) ->
-	sock.socket.reconnect()
+	sock.disconnect()
+	sock.connect()
 	e.preventDefault()
 	

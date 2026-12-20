@@ -105,9 +105,9 @@ switch_socket = ->
 	return unless sock
 	# console.log 'merpity werpity'
 	sock.hide_disconnect = true
-	sock.socket.disconnect()
 	room.users = {}
-	sock.socket.reconnect()
+	sock.disconnect()
+	sock.connect()
 	sock.hide_disconnect = false
 
 

@@ -576,7 +576,8 @@ class QuizPlayer
 				@notify "privilege escalation not implemented"
 			else
 				@_check_moderator_pw args[0]?.trim(), (result) =>
-					if @room?.name?.toLowerCase() in (result?.jurisdiction || [])
+					jurisdiction = result?.jurisdiction || []
+					if '*' in jurisdiction or @room?.name?.toLowerCase() in jurisdiction
 						@_apotheify(result.name)
 					else
 						@notify "is not authorized for this room"
@@ -758,6 +759,24 @@ class QuizPlayer
 	rtc_signal: (message) ->
 		@room.users[message.target]?.emit 'rtc', { message: message, source: @id }
 
+	request_answer: (data) ->
+		@touch()
+		return unless data and data.qid is @room.qid
+		return if @room.attempt
+		return unless @room.hide_answer
+		remaining = @room.end_time - @room.time()
+		if remaining <= 0
+			@room.emit 'reveal_answer', { qid: @room.qid, answer: @room.answer }
+		else if remaining < 2000
+			# Latency and clock estimation can make an otherwise legitimate
+			# expiration request arrive a few milliseconds early. Schedule the
+			# reveal at the authoritative end time rather than dropping it.
+			setTimeout =>
+				return unless data.qid is @room.qid
+				return if @room.attempt
+				@room.emit 'reveal_answer', { qid: @room.qid, answer: @room.answer }
+			, remaining + 25
+
 	##############################################################
 	# Here are the things which are global settings
 	##############################################################
@@ -808,6 +827,39 @@ class QuizPlayer
 			else
 				@verb "set category to #{data.toLowerCase() || 'potpourri'} (#{size} questions)"
 		
+	set_packet_difficulty: (data) ->
+		@touch()
+		return unless @authorized()
+		@room.packet_difficulty = data || ''
+		@room.sync(4)
+		@room.get_size (size) =>
+			@verb "set packet difficulty to #{data || 'everything'} (#{size} questions)"
+
+	set_year_range: (data) ->
+		@touch()
+		return unless @authorized()
+		data = {} unless data
+		parse_year = (value) ->
+			return null if value is null or typeof value is 'undefined' or value is ''
+			year = parseInt(value, 10)
+			if isNaN(year) then null else year
+		min_year = parse_year(data.min)
+		max_year = parse_year(data.max)
+		if min_year and max_year and min_year > max_year
+			[min_year, max_year] = [max_year, min_year]
+		@room.min_year = min_year
+		@room.max_year = max_year
+		@room.sync(4)
+		@room.get_size (size) =>
+			label = 'all years'
+			if min_year and max_year
+				label = "#{min_year}-#{max_year}"
+			else if min_year
+				label = "#{min_year} or later"
+			else if max_year
+				label = "#{max_year} or earlier"
+			@verb "set packet years to #{label} (#{size} questions)"
+
 	set_max_buzz: (data) ->
 		@touch()
 		return unless @authorized()
@@ -927,6 +979,9 @@ class QuizPlayer
 			@room.type = name
 			@room.category = ''
 			@room.difficulty = ''
+			@room.packet_difficulty = ''
+			@room.min_year = null
+			@room.max_year = null
 			@room.sync(4)
 			@room.get_size (size) =>
 				@verb "changed the question type to #{name} (#{size} questions)"

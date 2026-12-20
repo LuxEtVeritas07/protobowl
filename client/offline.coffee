@@ -12,6 +12,7 @@
 #= include ../shared/lib/syllable.coffee
 #= include ../shared/names.coffee
 #= include ../shared/checker2.coffee
+#= include ../shared/taxonomy.coffee
 
 
 Questions = new IDBStore {
@@ -119,12 +120,23 @@ load_sample = (url, cb = ->) ->
 			import_batch()
 	}
 
+observe_question_metadata = (item) ->
+	return unless item
+	year = parse_filter_year(item.year)
+	if year
+		year_extent.min = year if year_extent.min is null or year < year_extent.min
+		year_extent.max = year if year_extent.max is null or year > year_extent.max
+	if item.packet_difficulty and item.packet_difficulty not in packet_difficulty_values
+		packet_difficulty_values.push item.packet_difficulty
+
 import_batch = ->
+	imported_any = false
 	for i in [0..10]
 		for key, val of QUESTION_DB
 			question = val.shift()
 			continue unless question
-			import_question {
+			imported_any = true
+			item = {
 				qid: question._id.$oid,
 				answer: question.answer,
 				category: question.category,
@@ -138,10 +150,15 @@ import_batch = ->
 				round: question.round,
 				tournament: question.tournament,
 				type: question.type,
-				year: question.year
+				year: question.year,
+				packet_difficulty: question.packet_difficulty,
+				subcategory: question.subcategory
 			}
+			observe_question_metadata item
+			import_question item
 			break
-	setTimeout import_batch, 1000
+	if imported_any
+		setTimeout import_batch, 1000
 
 
 
@@ -160,6 +177,8 @@ update_question_cache = (question)->
 			year: room.info.year, 
 			seen: 1,
 			difficulty: room.info.difficulty,
+			packet_difficulty: room.info.packet_difficulty,
+			subcategory: room.info.subcategory,
 			inc_random: 1 + Math.random(),
 			add_time: Date.now(),
 			bookmarked: 0,
@@ -174,9 +193,14 @@ update_question_cache = (question)->
 		question.inc_random += (1 + Math.random())
 		
 		question.question = room.question
+		question.answer = room.answer if room.answer
 		question.category = room.info.category
 		question.round = room.info.round
+		question.tournament = room.info.tournament
+		question.year = room.info.year
 		question.difficulty = room.info.difficulty
+		question.packet_difficulty = room.info.packet_difficulty
+		question.subcategory = room.info.subcategory
 
 		Questions.put question, (f) ->
 			# console.log 'updated question', f
@@ -319,7 +343,8 @@ render_search = ->
 			
 		else
 			# console.log item
-			is_match = JSON.stringify(item).match(query) and room.qid isnt item.qid and room.answer isnt item.answer
+			shielded = window.shielded_cached_answer?(item)
+			is_match = JSON.stringify(item).match(query) and room.qid isnt item.qid and room.answer isnt item.answer and !shielded
 			if is_match
 				match_count++
 			if $("#bookmarks .qid-#{item.qid}").length
@@ -545,7 +570,7 @@ load_questions = (cb) ->
 		find_question 'morptasm', ->
 			recursive_counts ['type', 'difficulty', 'category'], {}, (layers) ->
 				count_cache = layers
-				cb()
+				refresh_metadata(cb)
 
 
 recursive_counts = (attributes, criterion, cb) ->
@@ -640,30 +665,83 @@ recursive_counts = (attributes, criterion, cb) ->
 						next_slice()
 		next_slice()
 
-count_questions = (type, difficulty, category, cb) ->
+year_extent = { min: null, max: null }
+packet_difficulty_values = []
+
+parse_filter_year = (value) ->
+	year = parseInt(value, 10)
+	if isNaN(year) then null else year
+
+offline_filter_matches = (item, options = {}) ->
+	return true unless item
+	if options.packet_difficulty and item.packet_difficulty isnt options.packet_difficulty
+		return false
+	min_year = parse_filter_year(options.min_year)
+	max_year = parse_filter_year(options.max_year)
+	if min_year or max_year
+		year = parse_filter_year(item.year)
+		return false unless year
+		return false if min_year and year < min_year
+		return false if max_year and year > max_year
+	true
+
+has_extended_filters = (options = {}) ->
+	options.packet_difficulty or parse_filter_year(options.min_year) or parse_filter_year(options.max_year)
+
+refresh_metadata = (cb = ->) ->
+	year_extent = { min: null, max: null }
+	packet_difficulty_values = []
+	Questions.iterate (item) ->
+		observe_question_metadata(item)
+	, {
+		onEnd: cb
+	}
+
+count_questions = (type, difficulty, category, cb, options = {}) ->
+	if has_extended_filters(options)
+		# Year and packet-difficulty filters are sparse metadata filters which are
+		# not part of the hot IndexedDB compound indexes. Counting them exactly is
+		# still cheap enough for a local browser database and avoids misleading
+		# question-count messages in the settings log.
+		count_sum = 0
+		search_cats = [category]
+		if typeof category is "object"
+			search_cats = (cat for cat, count of category when count > 0)
+		Questions.iterate (item) ->
+			return unless item
+			return if type and item.type isnt type
+			return if difficulty and canonical_difficulty(item.difficulty) isnt canonical_difficulty(difficulty)
+			if category
+				matched_category = false
+				for cat in search_cats
+					matched_category = true if category_matches(item.category, cat)
+				return unless matched_category
+			count_sum++ if offline_filter_matches(item, options)
+		, {
+			onEnd: -> cb(count_sum)
+		}
+		return
+
 	all_cats = get_categories(type)
 	all_diffs = get_difficulties(type)
 	count_sum = 0
 	search_cats = [category]
 	if typeof category is "object"
 		search_cats = (cat for cat, count of category when count > 0)
-	# console.log 'cats', search_cats
 	for cat in all_cats
 		for diff in all_diffs
 			continue if difficulty and diff != difficulty
 			continue if category and cat not in search_cats
-			
 			safe_count = count_cache[type]?.difficulty[diff]?.category[cat]?.count
-			# console.log 'count of ',diff, cat, safe_count
 			count_sum += (safe_count || 0)
 
 	cb(count_sum)
 
-get_question = (type, difficulty, category, cb) ->
+get_question = (type, difficulty, category, cb, options = {}) ->
 	# console.log 'trying to get question'
 	if count_cache == null
 		setTimeout ->
-			get_question type, difficulty, category, cb
+			get_question type, difficulty, category, cb, options
 		, 100
 		return
 
@@ -708,8 +786,11 @@ get_question = (type, difficulty, category, cb) ->
 		
 		# console.log 'qyering for', difficulty, category, type
 		Questions.iterate (item, cursor, tranny) ->
-			
-			# return unless item
+			return unless item
+			return if type and item.type isnt type
+			return if difficulty and canonical_difficulty(item.difficulty) isnt canonical_difficulty(difficulty)
+			return if category and not category_matches(item.category, category)
+			return unless offline_filter_matches(item, options)
 			item.seen++
 			item.inc_random += Math.random() + 1
 			Questions.put item
@@ -753,7 +834,7 @@ get_categories = (type, difficulty) ->
 			cat_map[c] = 1
 	return (c for c of cat_map)
 
-get_parameters = (type, difficulty, cb) ->
+get_parameters = (type, difficulty, cb, options = {}) ->
 	if count_cache == null
 		setTimeout ->
 			get_parameters type, difficulty, cb
@@ -761,3 +842,10 @@ get_parameters = (type, difficulty, cb) ->
 		return
 	cb get_difficulties(type), get_categories(type, difficulty)
 	# console.log 'got parameters and stuff', get_difficulties(type), get_categories(type, difficulty)
+
+get_packet_difficulties = (type, cb) ->
+	preferred = ['Novice', 'Regular', 'Hard', 'Expert']
+	cb (diff for diff in preferred when diff in packet_difficulty_values)
+
+get_year_bounds = (type, cb) -> cb year_extent.min, year_extent.max
+

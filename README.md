@@ -2,6 +2,52 @@
 
 [Try out Protobowl on a public room!](http://protobowl.com/hsquizbowl)
 
+## Self-hosting
+
+This fork can run without MongoDB or a separate static-file server. It ships with a compressed local corpus in `data/questions.jsonl.gz` (about 30,000 tossups) and serves both the compiled client and the Socket.IO game server from one Node.js process.
+
+```sh
+npm install
+(cd tools && npm install)
+npm run build
+PORT=5566 npm start
+```
+
+Open `http://localhost:5566/lobby`. The first build requires the legacy dependencies in `tools/`; runtime questions are loaded locally from `data/*.jsonl` and `data/*.jsonl.gz`.
+
+Run the local regression and corpus smoke tests with `npm test`.
+
+Useful environment variables:
+
+* `PORT` — HTTP/WebSocket port, default `5566`.
+* `PROTOBOWL_QUESTIONS` — use one explicit JSONL/JSONL.gz corpus instead of all files in `data/`.
+* `PROTOBOWL_STATIC` — use a specific compiled client directory such as `build/release`.
+* `PROTOBOWL_ROOM_DIR` — directory for atomic room archives, default `data/rooms`.
+* `PROTOBOWL_ADMIN_KEY` — password for `/stalkermode`; if unset, that console is loopback-only.
+* `PROTOBOWL_MODERATOR_PASSWORD` — enables moderator escalation through the in-room `/auth <password>` command.
+* `PROTOBOWL_COOKIE_SECRET` — HMAC secret for administrative cookies; set this in production.
+
+### Importing more packet questions
+
+Download packet files you are licensed to use (for example from public tournament archives), then import text, HTML, or DOCX files. Inputs may be local files/directories or direct packet URLs:
+
+```sh
+python3 tools/import_packets.py /path/to/packet-or-directory \
+  --output data/imported_questions.jsonl.gz
+
+python3 tools/import_packets.py https://example.edu/tournament/round1.docx \
+  --output data/imported_questions.jsonl.gz
+```
+
+The importer extracts numbered tossups ending in `ANSWER:` lines, infers tournament/year/difficulty metadata where possible, and classifies categories with a Naive Bayes model trained on the local corpus. It does not crawl or mirror packet websites; respect the packet authors' copyright and distribution terms. Rebuild is not required after importing—the server reads new corpus files on restart.
+
+### Rebuilding the bundled corpus
+
+```sh
+python3 tools/build_question_corpus.py --output data/questions.jsonl.gz
+```
+
+Question text remains the property of its original writers and tournament organizations. Replace or remove corpus files as needed for your deployment.
 
 ## Nifty Protobowl Trivia
 

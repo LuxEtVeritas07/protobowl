@@ -14,7 +14,6 @@ app = express()
 server = http.Server(app)
 
 
-app.use express.logger()
 app.engine 'html', (path, options, callback) ->
 	fs.readFile path, 'utf8', callback
 
@@ -24,7 +23,7 @@ app.use express.static('debug')
 
 app.get '/', (req, res) -> 
 	# res.redirect '/lobby'
-	res.render '../deploy/nfsn/index.html'
+	res.sendFile require('path').resolve('deploy/nfsn/index.html')
 app.get '/:name', (req, res) -> 
 	res.render 'debug/app.html'
 
