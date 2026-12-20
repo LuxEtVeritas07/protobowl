@@ -95,6 +95,12 @@ update_year_readout = ->
 	max_bound = parseInt($('.year-max').prop('max'), 10) or new Date().getFullYear()
 	min_val = parseInt($('.year-min').val(), 10) or min_bound
 	max_val = parseInt($('.year-max').val(), 10) or max_bound
+	if min_val > max_val
+		[min_val, max_val] = [max_val, min_val]
+	span = Math.max(1, max_bound - min_bound)
+	left = Math.max(0, Math.min(100, (min_val - min_bound) / span * 100))
+	right = Math.max(0, Math.min(100, (max_val - min_bound) / span * 100))
+	$('.year-fill').css({ left: left + '%', width: Math.max(0, right - left) + '%' })
 	label = if min_val <= min_bound and max_val >= max_bound then 'All years' else "#{min_val}–#{max_val}"
 	$('.year-readout').text(label)
 
@@ -113,33 +119,9 @@ renderParameters = ->
 		$('.categories')[0].options.add new Option(cat, cat)
 
 	$('.packet-difficulties option').remove()
-	$('.packet-difficulties')[0].options.add new Option('Set', '')
+	$('.packet-difficulties')[0].options.add new Option('Any packet', '')
 	for pdif in (room.packet_difficulties or [])
 		$('.packet-difficulties')[0].options.add new Option(pdif, pdif)
-
-	$('.subcategories option').remove()
-	$('.subcategories')[0].options.add new Option('Detail', '')
-	subcats = []
-	if room.subcategory_map
-		if room.category and room.subcategory_map[room.category]
-			subcats = room.subcategory_map[room.category]
-		else
-			seen = {}
-			for cat, list of room.subcategory_map
-				for sub in list
-					seen[sub] = true
-			subcats = (sub for sub of seen).sort()
-	for sub in subcats.slice(0, 400)
-		$('.subcategories')[0].options.add new Option(sub, sub)
-
-	$('.tournaments option').remove()
-	$('.tournaments')[0].options.add new Option('All tournaments', '')
-	if room.tournaments?.length
-		$('.tournament-filter').show()
-		for tournament in room.tournaments.slice(0, 500)
-			$('.tournaments')[0].options.add new Option(tournament, tournament)
-	else
-		$('.tournament-filter').hide()
 
 	if room.question_metadata?.years
 		min_year = room.question_metadata.years.min or 1990
@@ -548,6 +530,36 @@ render_lock = ->
 			.disable(true)
 
 
+persistent_leaderboard_rows = null
+persistent_leaderboard_fetched = 0
+persistent_leaderboard_loading = false
+
+load_persistent_leaderboard = ->
+	return unless room?.users?[me.id]
+	now = Date.now()
+	return if persistent_leaderboard_loading or now - persistent_leaderboard_fetched < 30000
+	persistent_leaderboard_loading = true
+	persistent_leaderboard_fetched = now
+	$.getJSON '/leaderboard.json', (rows) ->
+		persistent_leaderboard_rows = rows or []
+		persistent_leaderboard_loading = false
+		renderUsers()
+	.error ->
+		persistent_leaderboard_rows = []
+		persistent_leaderboard_loading = false
+
+renderPersistentLeaderboard = (rows) ->
+	list = $('.leaderboard tbody')
+	list.empty()
+	for row, index in rows.slice(0, 12)
+		tr = $('<tr>').appendTo(list)
+		$('<td>').addClass('rank').text(index + 1).appendTo(tr)
+		badge = $('<span>').addClass('badge pull-right').text(row.points or 0)
+		badge.addClass('badge-info') if row.name is me.name
+		$('<td>').addClass('score').append(badge).appendTo(tr)
+		$('<td>').text(row.name or 'Anonymous').appendTo(tr)
+		$('<td>').addClass('negs').text(row.wrong or 0).appendTo(tr)
+
 renderUsers = ->
 	# render the user list and that stuff
 	return unless room.users
@@ -786,10 +798,17 @@ renderUsers = ->
 			$('.leaderboard').slideDown()
 			$('.singleuser').slideUp()
 	else if room.users[me.id]
-		$('.singleuser .stats').empty().append(createStatSheet(room.users[me.id], !!$('.singleuser').data('full')))
-		if $('.singleuser').is(':hidden')
-			$('.leaderboard').slideUp()
-			$('.singleuser').slideDown()
+		load_persistent_leaderboard()
+		if persistent_leaderboard_rows?.length
+			renderPersistentLeaderboard(persistent_leaderboard_rows)
+			if $('.leaderboard').is(':hidden')
+				$('.leaderboard').slideDown()
+			$('.singleuser').slideUp()
+		else
+			$('.singleuser .stats').empty().append(createStatSheet(room.users[me.id], !!$('.singleuser').data('full')))
+			if $('.singleuser').is(':hidden')
+				$('.leaderboard').slideUp()
+				$('.singleuser').slideDown()
 	# turns out doing this resize is like the slowest part!
 	# console.time('resize')
 	# $(window).resize() #fix all the expandos
@@ -833,22 +852,6 @@ check_alone = ->
 	else
 		$('.foreveralone').slideUp()
 
-create_performance_graph = (user) ->
-	values = (user.history or []).concat([user.score()]).slice(-40)
-	return '' unless values.length > 1
-	width = 180
-	height = 42
-	min = Math.min.apply(Math, values)
-	max = Math.max.apply(Math, values)
-	range = Math.max(1, max - min)
-	points = for value, index in values
-		x = if values.length is 1 then 0 else index * width / (values.length - 1)
-		y = height - 3 - ((value - min) / range) * (height - 6)
-		"#{x.toFixed(1)},#{y.toFixed(1)}"
-	trend = values[values.length - 1] - values[0]
-	color = if trend >= 0 then '#468847' else '#b94a48'
-	"<svg class='performance-graph' width='#{width}' height='#{height}' viewBox='0 0 #{width} #{height}'><polyline fill='none' stroke='#{color}' stroke-width='2' points='#{points.join(' ')}'/></svg>"
-
 createStatSheet = (entity, full) ->
 	if entity.members
 		return createTeamStatSheet(entity, full)
@@ -872,8 +875,6 @@ createUserStatSheet = (user, full) ->
 	m = user.metrics()
 
 	row	"Score", $('<span>').addClass('badge').text(get_score(user))
-	graph = create_performance_graph(user)
-	row "Performance", graph if graph
 	row	"Correct", m.correct + mini("Current Streak", user.streak) + mini("Streak Record", user.streak_record)
 
 	if room?.scoring?.interrupt

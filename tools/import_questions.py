@@ -611,6 +611,139 @@ def import_quizbowlpackets_set(set_id, limit=0, tempdir=None):
     return rows
 
 
+
+SUBJECT_WORDS = (
+    'literature', 'history', 'science', 'biology', 'chemistry', 'physics', 'math',
+    'computer', 'astronomy', 'earth', 'geology', 'art', 'music', 'painting',
+    'sculpture', 'architecture', 'opera', 'jazz', 'mythology', 'religion',
+    'philosophy', 'economics', 'psychology', 'anthropology', 'sociology',
+    'linguistics', 'geography', 'current events', 'pop culture', 'sports',
+    'poetry', 'drama', 'fiction', 'film', 'movies', 'television', 'tv', 'arts', 'trash',
+    'bible', 'christian', 'judeo', 'islam', 'hindu', 'jewish', 'roman', 'greek',
+    'norse', 'egyptian', 'classical', 'romantic', 'modern', 'europe', 'world',
+    'american', 'british', 'european', 'asian', 'african', 'opera', 'dance',
+    'architecture', 'historiography', 'visual', 'auditory', 'performing'
+)
+
+
+SUBJECT_PATTERN = re.compile(r'\b(?:' + '|'.join(re.escape(word) for word in sorted(SUBJECT_WORDS, key=len, reverse=True)) + r')\b', re.I)
+CORE_SUBJECT_WORDS = tuple(word for word in SUBJECT_WORDS if word not in {
+    'american', 'british', 'european', 'asian', 'african', 'modern', 'europe', 'world',
+    'visual', 'auditory', 'performing', 'classical', 'romantic'
+})
+CORE_SUBJECT_PATTERN = re.compile(r'\b(?:' + '|'.join(re.escape(word) for word in sorted(CORE_SUBJECT_WORDS, key=len, reverse=True)) + r')\b', re.I)
+
+
+def has_subject_word(value):
+    return bool(SUBJECT_PATTERN.search(value.lower()))
+
+
+def has_core_subject(value):
+    return bool(CORE_SUBJECT_PATTERN.search(value.lower()))
+
+
+def looks_attribution(value):
+    value = value.strip()
+    if not value or has_subject_word(value) or len(value) > 42:
+        return False
+    if value.lower() in {'miscellaneous', 'misc', 'other'}:
+        return False
+    return bool(re.fullmatch(r"[A-Z][A-Za-z.]*(?:\s+(?:and\s+)?[A-Z][A-Za-z.]*)*(?:\s*\+\s*[A-Z][A-Za-z.]*)*", value))
+
+def titleize_detail(value):
+    small = {'and', 'or', 'of', 'the', 'in', 'to', 'for', 'a', 'an'}
+    words = []
+    for word in re.split(r'(\s+|/)', value):
+        if not word or word.isspace() or word == '/':
+            words.append(word)
+        elif word.lower() in small:
+            words.append(word.lower())
+        elif re.fullmatch(r'[A-Z]{2,}|\d+.*', word):
+            words.append(word)
+        else:
+            words.append(word[:1].upper() + word[1:].lower())
+    return ''.join(words)
+
+
+def clean_subcategory(value, category=''):
+    """Remove packet-writer attribution and category wrappers from detail labels."""
+    value = clean(value)
+    if not value:
+        return ''
+    if value == category:
+        return value
+    value = re.sub(r'[\u2013\u2014]', '-', value)
+    value = re.sub(r'\s*-\s*', ' - ', value)
+    value = re.sub(r'\s+', ' ', value).strip(' ,;-:')
+
+    # Legacy writers often signed category labels as "A. Keyal, American History"
+    # or "Editors, European History". Keep the subject portion, not attribution.
+    comma_parts = [part.strip() for part in re.split(r'[,;]', value) if part.strip()]
+    generic_parents = {'literature', 'history', 'science', 'fine arts', 'religion', 'mythology', 'philosophy', 'social science', 'geography', 'current events', 'trash'}
+    if len(comma_parts) > 1:
+        if looks_attribution(comma_parts[0]):
+            comma_parts = comma_parts[1:]
+        elif len(comma_parts) > 1 and looks_attribution(comma_parts[-1]):
+            comma_parts = comma_parts[:-1]
+        if len(comma_parts) > 1 and comma_parts[0].lower() in generic_parents and any(has_subject_word(part) for part in comma_parts[1:]):
+            comma_parts = comma_parts[1:]
+        elif len(comma_parts) > 1 and has_core_subject(comma_parts[0]):
+            comma_parts = [comma_parts[0]]
+        elif len(comma_parts) > 1 and any(has_subject_word(part) for part in comma_parts[1:]):
+            comma_parts = comma_parts[1:]
+    value = ', '.join(comma_parts)
+
+
+    # Labels such as "AF - Science: Biology" put initials before the subject.
+    colon_parts = [part.strip() for part in value.split(':') if part.strip()]
+    if len(colon_parts) > 1 and has_subject_word(colon_parts[-1]):
+        value = colon_parts[-1]
+    dash_parts = [part.strip() for part in value.split(' - ') if part.strip()]
+    geographic = {'american', 'british', 'european', 'world', 'ancient', 'asian', 'african', 'latin american', 'middle eastern'}
+    if len(dash_parts) > 1 and not has_subject_word(dash_parts[0]) and dash_parts[0].lower() not in geographic:
+        value = ' - '.join(dash_parts[1:])
+
+    # Strip redundant parent wrappers: "Science - Chemistry" or "RMP - Philosophy".
+    wrapper = re.match(r'(?i)^(science|history|literature|pop culture|popular culture|rmp|fine arts|social science|geography|current events)\s+-\s+(.+)$', value)
+    if wrapper:
+        parent = wrapper.group(1).lower()
+        tail = wrapper.group(2).strip()
+        if parent in ('pop culture', 'popular culture'):
+            value = tail
+        elif re.fullmatch(r'(?i)american|british|european|world|ancient|asian|african|latin american|middle eastern', tail):
+            family = {'science': 'Science', 'history': 'History', 'literature': 'Literature', 'rmp': '', 'fine arts': 'Fine Arts', 'social science': 'Social Science', 'geography': 'Geography', 'current events': 'Current Events'}[parent]
+            value = (tail + ' ' + family).strip() if family else tail
+        else:
+            value = tail
+
+    # Strip trailing writer attribution when the leading portion is clearly a subject.
+    trailing_parts = [part.strip() for part in value.split(' - ') if part.strip()]
+    if len(trailing_parts) > 1 and has_subject_word(trailing_parts[0]) and looks_attribution(trailing_parts[-1]):
+        value = ' - '.join(trailing_parts[:-1])
+
+    value = re.sub(r'(?i)\bcross,\s*', '', value)
+    exact = {
+        'pop culture': 'Popular Culture',
+        'math': 'Mathematics',
+        'painting & sculpture': 'Painting and Sculpture',
+        'painting/sculpture': 'Painting and Sculpture',
+        'greco - roman mythology': 'Greco-Roman Mythology',
+        'us history': 'American History',
+        'u.s.': 'American History',
+        'u.s. history': 'American History',
+        'ce/geo/other/pop culture': 'Other',
+        'historiography, and miscellaneous': 'Historiography',
+        'greco-roman mythology': 'Greco-Roman Mythology',
+    }
+    value = exact.get(value.lower(), value)
+    value = re.sub(r'\s+', ' ', value).strip(' ,;-:')
+    if not value or value.lower() in ('other', 'miscellaneous', 'general', 'general knowledge'):
+        return 'Other'
+    titled = titleize_detail(value)
+    titled = titled.replace('Greco-roman', 'Greco-Roman').replace('Judeo - Christian', 'Judeo-Christian')
+    return titled
+
+
 def canonical_category(category, subcategory=''):
     category = clean(category) or 'Other'
     key = category.lower()
@@ -659,7 +792,7 @@ def normalize_row(row):
     row['answer'] = normalize_answer(row.get('answer'))
     if 'ANSWER:' in row['answer']:
         raise ValueError('multi-part bonus leakage')
-    row['subcategory'] = clean(row.get('subcategory') or row.get('category') or 'Other')
+    row['subcategory'] = clean_subcategory(row.get('subcategory') or row.get('category') or 'Other', clean(row.get('category') or '')) or 'Other'
     row['category'] = canonical_category(row.get('category'), row['subcategory'])
     inferred_category, inferred_subcategory = classify(row.get('question', ''), row.get('answer', ''))
     if row['category'] == 'Other' and inferred_category != 'Other':

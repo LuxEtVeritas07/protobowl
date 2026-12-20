@@ -501,10 +501,6 @@ $('.difficulties').change -> me.set_difficulty $('.difficulties').val()
 
 $('.packet-difficulties').change -> me.set_packet_difficulty $('.packet-difficulties').val()
 
-$('.subcategories').change -> me.set_subcategory $('.subcategories').val()
-
-$('.tournaments').change -> me.set_tournament $('.tournaments').val()
-
 $('.invite-link').click (e) ->
 	link = location.origin + '/' + encodeURIComponent(room.name)
 	copy_finished = ->
@@ -517,7 +513,15 @@ $('.invite-link').click (e) ->
 
 $('.search-term').change -> me.set_search_term $('.search-term').val()
 
-$('.year-min,.year-max').on 'input', update_year_readout
+$('.year-min,.year-max').on 'input', ->
+	min_val = parseInt($('.year-min').val(), 10) or 0
+	max_val = parseInt($('.year-max').val(), 10) or 0
+	if min_val > max_val
+		if $(this).is('.year-min')
+			$('.year-max').val(min_val)
+		else
+			$('.year-min').val(max_val)
+	update_year_readout()
 
 $('.year-min,.year-max').change ->
 	min_val = parseInt($('.year-min').val(), 10) or 0
@@ -563,29 +567,6 @@ $('.teams').change ->
 	else
 		me.set_team $('.teams').val()
 
-
-$('.global-leaderboard').click ->
-	$.getJSON '/leaderboard.json', (rows) ->
-		wrapper = $('<div>')
-		if rows.length
-			table = $('<table>').addClass('table table-condensed')
-			table.append $('<thead>').append $('<tr>')
-				.append($('<th>').text('Player'))
-				.append($('<th>').text('Points'))
-				.append($('<th>').text('Correct'))
-				.append($('<th>').text('Wrong'))
-				.append($('<th>').text('Powers'))
-			for row in rows.slice(0, 25)
-				table.append $('<tr>')
-					.append($('<td>').text(row.name))
-					.append($('<td>').text(row.points))
-					.append($('<td>').text(row.correct))
-					.append($('<td>').text(row.wrong))
-					.append($('<td>').text(row.early))
-			wrapper.append table
-		else
-			wrapper.append $('<p>').text('No persistent results yet. Answer questions to establish the leaderboard.')
-		bootbox.dialog wrapper.html(), [{ label: 'Close', class: 'btn-primary' }]
 
 $('.multibuzz').change -> me.set_max_buzz (if $('.multibuzz')[0].checked then null else 1)
 

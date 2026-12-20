@@ -93,9 +93,9 @@ The settings panel supports:
 - free-text question search
 - custom category distributions
 
-Canonical categories roll up detailed source labels while preserving the detailed subcategory for display and filtering. Preconfigured rooms include `/novice`, `/regular`, `/hard`, `/nationals`, `/collegenovice`, `/collegeregular`, `/collegenationals`, `/scibowl`, `/science`, `/literature`, `/history`, `/trash`, `/art`, `/philosophy`, `/msquizbowl`, `/hsquizbowl`, and `/college`.
+Canonical categories roll up detailed source labels for filtering; writer and tournament prefixes are stripped from detailed subcategory metadata before display. Preconfigured rooms include `/novice`, `/regular`, `/hard`, `/nationals`, `/collegenovice`, `/collegeregular`, `/collegenationals`, `/scibowl`, `/science`, `/literature`, `/history`, `/trash`, `/art`, `/philosophy`, `/msquizbowl`, `/hsquizbowl`, and `/college`.
 
-Additional gameplay features include a persistent leaderboard, performance graph, achievements, text-to-speech reading, chat ignoring, private and team messages, invitation links, offline play, and a service worker that caches the application and a 2,000-question offline sample.
+Additional gameplay features include an inline persistent leaderboard, achievements, text-to-speech reading, chat ignoring, private and team messages, invitation links, offline play, and a service worker that caches the application and a 2,000-question offline sample.
 
 ## Answer checking
 
