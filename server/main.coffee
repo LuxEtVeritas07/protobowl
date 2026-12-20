@@ -11,6 +11,7 @@ http = require 'http'
 https = require 'https'
 querystring = require 'querystring'
 url = require 'url'
+path = require 'path'
 os = require 'os'
 util = require 'util'
 crypto = require 'crypto'
@@ -26,10 +27,11 @@ express = require 'express'
 app = express()
 server = http.Server(app)
 
-app.set 'views', "admin"
+admin_root = path.resolve(__dirname, 'admin')
+admin_root = path.resolve(__dirname, '..', '..', 'server', 'admin') unless fs.existsSync(admin_root)
+app.set 'views', admin_root
 app.set 'view options', layout: false
 app.set 'trust proxy', true
-app.use '/stalkermode', express.static('admin')
 
 # server = http.Server()
 io = require('socket.io')(server, {
@@ -958,6 +960,7 @@ app.use (req, res, next) ->
 	else
 		next()
 
+app.use '/stalkermode', express.static(admin_root)
 
 app.post '/stalkermode/announce', (req, res) ->
 	io.sockets.emit 'chat', {
