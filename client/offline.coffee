@@ -477,7 +477,7 @@ connect_updater = ->
 
 
 
-if (protobowl_config?.development and protobowl_config?.dev_port || location.hostname == "localhost") and window.WebSocket
+if (protobowl_config?.development and protobowl_config?.dev_port || location.hostname == "localhost") and window.WebSocket and applicationCache?
 	connect_updater()
 
 
