@@ -27,7 +27,7 @@ number_field_patterns = {}
 json_string_field = (line, key) ->
 	pattern = string_field_patterns[key]
 	unless pattern
-		pattern = string_field_patterns[key] = new RegExp('"' + key + '"\\s*:\\s*"((?:\\\\.|[^"\\\\])*)"')
+		pattern = string_field_patterns[key] = new RegExp('(?:^|[{,])\\s*"' + key + '"\\s*:\\s*"((?:\\\\.|[^"\\\\])*)"')
 	match = line.match(pattern)
 	return null unless match
 	try
@@ -38,7 +38,7 @@ json_string_field = (line, key) ->
 json_number_field = (line, key) ->
 	pattern = number_field_patterns[key]
 	unless pattern
-		pattern = number_field_patterns[key] = new RegExp('"' + key + '"\\s*:\\s*(-?\\d+)')
+		pattern = number_field_patterns[key] = new RegExp('(?:^|[{,])\\s*"' + key + '"\\s*:\\s*(-?\\d+)')
 	match = line.match(pattern)
 	if match then parseInt(match[1], 10) else null
 

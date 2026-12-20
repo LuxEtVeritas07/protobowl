@@ -343,7 +343,8 @@ render_search = ->
 			
 		else
 			# console.log item
-			is_match = JSON.stringify(item).match(query) and room.qid isnt item.qid and room.answer isnt item.answer
+			shielded = window.shielded_cached_answer?(item)
+			is_match = JSON.stringify(item).match(query) and room.qid isnt item.qid and room.answer isnt item.answer and !shielded
 			if is_match
 				match_count++
 			if $("#bookmarks .qid-#{item.qid}").length

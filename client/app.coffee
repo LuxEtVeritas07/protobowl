@@ -573,6 +573,50 @@ sync_offsets = []
 latency_log = []
 last_freeze = -1
 
+active_answer_shield_key = 'protobowl_active_answer_shields'
+
+question_shield_key = (text) ->
+	(text || '').toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 160)
+
+read_active_answer_shields = ->
+	shields = {}
+	try
+		shields = JSON.parse(localStorage[active_answer_shield_key] || '{}') || {}
+	catch err
+		shields = {}
+	now = Date.now()
+	changed = false
+	for qid, shield of shields
+		if !shield or !shield.expires or shield.expires < now
+			delete shields[qid]
+			changed = true
+	if changed
+		try
+			localStorage[active_answer_shield_key] = JSON.stringify(shields)
+	shields
+
+update_active_answer_shield = ->
+	return unless room?.qid and room?.question
+	shields = read_active_answer_shields()
+	if room.answer
+		delete shields[room.qid]
+	else
+		shields[room.qid] = {
+			expires: Date.now() + 1000 * 60 * 10,
+			question: question_shield_key(room.question)
+		}
+	try
+		localStorage[active_answer_shield_key] = JSON.stringify(shields)
+
+window.shielded_cached_answer = (item) ->
+	return false unless item
+	shields = read_active_answer_shields()
+	return true if shields[item.qid]
+	item_key = question_shield_key(item.question)
+	for qid, shield of shields
+		return true if shield?.question and shield.question is item_key
+	false
+
 synchronize = (data) ->
 	blacklist = ['real_time', 'users']
 	
@@ -621,6 +665,7 @@ synchronize = (data) ->
 	$('body').toggleClass('offline', !connected())
 
 	renderParameters() if 'difficulties' of data
+	update_active_answer_shield()
 	renderUpdate()
 	renderPartial()
 	render_admin_panel()
@@ -643,6 +688,7 @@ synchronize = (data) ->
 listen 'reveal_answer', (data) ->
 	if data and data.qid is room.qid
 		room.answer = data.answer
+		update_active_answer_shield()
 		update_visibility()
 		find_question room.qid, (question) ->
 			update_question_cache?(question)
