@@ -75,6 +75,10 @@ class QuizRoom
 		
 		@difficulty = ''
 		@category = ''
+		@difficulty_mode = 'exact'
+		@tournament = ''
+		@year_min = null
+		@year_max = null
 		@max_buzz = null
 		@attempt = null
 		@no_skip = true
@@ -162,9 +166,17 @@ class QuizRoom
 	count_questions: (type, difficulty, category, cb) ->
 		@log 'NOT IMPLEMENTED (question counting)'
 
+	question_filters: ->
+		{
+			yearMin: @year_min,
+			yearMax: @year_max,
+			tournament: @tournament,
+			difficultyMode: @difficulty_mode
+		}
+
 	get_size: (cb, type = @type, difficulty = @difficulty, category = @category) ->
-		@count_questions type, difficulty, (if category is 'custom' then @distribution else category), (count) ->
-			cb count
+		@count_questions type, difficulty, (if category is 'custom' then @distribution else category), ((count) ->
+			cb count), @question_filters()
 
 	get_question: (cb) ->
 		setTimeout =>
@@ -517,7 +529,10 @@ class QuizRoom
 
 			@journal()
 			@attempt = null #g'bye
-			@sync(2) #two syncs in one request!
+			if @time() >= @end_time
+				@sync(3) # include the answer once the question is over
+			else
+				@sync(2) #two syncs in one request!
 
 
 	buzz: (user, fn) -> #todo, remove the callback and replace it with a sync listener
@@ -636,6 +651,10 @@ class QuizRoom
 
 		if level >= 3
 			data[attr] = this[attr] for attr in level3
+			# Do not ship the answer over the wire while it is still actionable.
+			# Keeping it server-side prevents trivial console/network cheating.
+			if @attempt or @time() < @end_time
+				delete data.answer
 
 		if level >= 4
 			data[attr] = this[attr] for attr in level4
@@ -644,9 +663,11 @@ class QuizRoom
 			@reset_distribution() unless @distribution
 
 			# async stuff
-			@get_parameters @type, @difficulty, (difficulties, categories) =>
+			@get_parameters @type, @difficulty, (difficulties, categories, tournaments, years) =>
 				data.difficulties = difficulties
 				data.categories = categories
+				data.tournaments = tournaments || []
+				data.years = years || []
 				
 				if @difficulty and @difficulty not in difficulties
 					@difficulty = ''

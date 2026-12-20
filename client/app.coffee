@@ -422,9 +422,9 @@ class QuizRoomSlave extends QuizRoom
 		@load_questions ->
 			get_parameters(type, difficulty, cb)
 
-	count_questions: (type, difficulty, category, cb) ->
+	count_questions: (type, difficulty, category, cb, extra) ->
 		@load_questions ->
-			count_questions(type, difficulty, category, cb)
+			count_questions(type, difficulty, category, cb, extra)
 
 	get_question: (cb) ->
 		@load_questions =>

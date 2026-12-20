@@ -1,4 +1,19 @@
+question_utils = if QuestionUtils? then QuestionUtils else if typeof require isnt 'undefined' then require('./question-utils') else null
+
+normalize_answerline = (answer) ->
+	return '' unless answer
+	if question_utils?.cleanAnswerText
+		return question_utils.cleanAnswerText(answer)
+	answer + ''
+
+normalize_guess_text = (text) ->
+	return '' unless text
+	if question_utils?.cleanWhitespace
+		return question_utils.cleanWhitespace(text)
+	text + ''
+
 tokenize_line = (answer) ->
+	answer = normalize_answerline(answer)
 	if answer.split(' ').length is 1 and answer.indexOf('{') is -1 and answer.indexOf('}') is -1
 		answer = '{' + answer + '}'
 
@@ -28,7 +43,7 @@ tokenize_line = (answer) ->
 	buffer = []
 	completed = []
 	for [bold, token] in processed # loop to split different statements
-		if token.toLowerCase().trim() in ['[', 'or', ';', ']', '(', ')', ',', 'and', 'but']
+		if token.toLowerCase().trim() in ['[', 'or', ';', ']', '(', ')', ',', 'but']
 			completed.push buffer if buffer.length
 			buffer = []
 		else
@@ -152,11 +167,11 @@ fuzzy_search = (needle, haystack) ->
 	else
 		damlev = require('./lib/levenshtein').levenshtein 
 
-	haystack = remove_diacritics(haystack)
+	haystack = remove_diacritics(normalize_guess_text(haystack))
 		.replace(/\.\s?/g, ' ')
 		# .replace(/([A-Z])\.\s?([A-Z])/g, '$1$2') # this helps the acronym detector
 		# .replace(/([A-Za-z])\.?\s/g, '$1 ') # this helps the acronym detector
-	needle = remove_diacritics(needle.toLowerCase())
+	needle = remove_diacritics(normalize_guess_text(needle).toLowerCase())
 	
 	# console.log needle, haystack
 
@@ -169,7 +184,7 @@ fuzzy_search = (needle, haystack) ->
 	
 	stem = stemmer_cleanup(needle)
 	
-	ERROR_RATIO = 0.25 # magic number i pulled out of my ass
+	ERROR_RATIO = if needle.length <= 3 then 0 else if needle.length <= 6 then 0.2 else 0.34
 	
 	composite_acronym = ''
 	for word in haystack.split(/\s|\-/)
@@ -199,14 +214,10 @@ fuzzy_search = (needle, haystack) ->
 		
 		return true if frac <= ERROR_RATIO
 
-		if needle.length > 6 and word.indexOf(needle.slice(0, 4)) is 0
-			# this is for incomplete statements and the ilk
 
-			return true
-
-		if needle.length is 1 and word.indexOf(needle) is 0
+		if needle.length is 1 and word is needle and /^[A-Z]$/.test(word)
 			
-			# this is for combining words
+			# this is for single-letter abbreviations
 			return true
 	
 	# console.log 'merp', needle, haystack
@@ -223,14 +234,23 @@ fuzzy_search = (needle, haystack) ->
 			return 'ACRONYM'
 
 
-	return 'PARTIAL' if plainneedle.length >= 3 and plainstack.indexOf(plainneedle) != -1
+	return 'PARTIAL' if plainneedle.length >= 4 and plainstack.indexOf(plainneedle) != -1
 
 	
 	return false
 
 
+looks_like_person_name = (tokens) ->
+	return false unless tokens.length in [2, 3]
+	for token in tokens
+		lower = token.toLowerCase()
+		return false if lower in ['and', 'of', 'the', 'de', 'del', 'la', 'le', 'van', 'von', 'y', 'flat', 'major', 'minor']
+		return false unless /^[A-Z][A-Za-z'’.-]*$/.test(token)
+	return true
+
 check_answer = (tokens, text, question = '', config = {}) ->
 	# these are words which are deemed to be trivial and thus not counted as unbold (though may still be counted as bold)
+	text = normalize_guess_text(text)
 	text = text
 		.replace(/[^\w\s\-\+]/g, '')
 		.replace(/l(ol)+/g, 'lol')
@@ -240,7 +260,7 @@ check_answer = (tokens, text, question = '', config = {}) ->
 		.replace(/\ +/g, ' ') # condense multiple spaces
 		.trim() # removing leading and trailing spaces
 
-	stopwords = "a and any as at election battle war by can de do for from have her him his in is it l la le my o of on or she so that the this to was y lol derp merp haha".split(' ')
+	stopwords = "a an and any as at election battle war by can de del do el for from have her him his in is it l la le my o of on or she so that the this to was y lol derp merp haha".split(' ')
 
 	judgements = []
 	index = 0
@@ -297,7 +317,7 @@ check_answer = (tokens, text, question = '', config = {}) ->
 		
 		# console.log processed
 
-		for [bold, token, match] in processed
+		for [bold, token, match], token_index in processed
 			if acronym_matches + text_matches < 2 and match is 'ACRONYM'
 				match = false
 			if partial_matches < 2 and match is 'PARTIAL'
@@ -306,7 +326,8 @@ check_answer = (tokens, text, question = '', config = {}) ->
 			bold_match.push token if match and bold
 			unbold_match.push token if match and !bold and !trivial
 			unbold_miss.push token if !match and !bold and !trivial
-			bold_miss.push token if !match and bold
+			leading_article = trivial and token_index is 0 and token.toLowerCase() in ['the', 'a', 'an']
+			bold_miss.push token if !match and bold and !leading_article
 			bolded.push token if bold
 			unbold.push token if !bold and !trivial
 
@@ -337,6 +358,11 @@ check_answer = (tokens, text, question = '', config = {}) ->
 				level = 1
 			else
 				level = 0
+
+		if level is 1 and bold_match.length > 0 and looks_like_person_name(bolded)
+			last_name = bolded[bolded.length - 1]
+			if last_name in bold_match
+				level = 2
 				
 		# console.log prefix, front, preposition, back, suffix
 		# console.log bolded, unbold

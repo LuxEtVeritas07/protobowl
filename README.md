@@ -3,6 +3,39 @@
 [Try out Protobowl on a public room!](http://protobowl.com/hsquizbowl)
 
 
+
+## Self-hosting quick start
+
+The fork can run without MongoDB or any external question service. It ships with a compressed local corpus of 29,533 normalized tossups (2006-2011) in `data/questions.jsonl.gz`.
+
+```bash
+# Node.js 18 or newer
+npm install
+npm --prefix tools install
+npm start
+```
+
+Then open `http://localhost:5555/`. The realtime server listens on port 5566, the client on port 5555, and the development recompiler on port 5577. `PORT`, `STATIC_PORT`, and `PROTOBOWL_TARGET` can override the first two ports and the build target.
+
+For a public deployment, set `PROTOBOWL_ADMIN_TOKEN` before starting the server. Set `PROTOBOWL_COOKIE_SECRET` as well so account cookies survive restarts. Without a token, `/stalkermode` is restricted to loopback connections; with a token, send it as the `x-protobowl-admin` header or `protobowl_admin` cookie. Do not expose the admin interface without a token.
+
+### Updating and importing questions
+
+Rebuild the bundled corpus with:
+
+```bash
+npm run build:questions
+```
+
+Newer packet files downloaded from sources such as quizbowlpackets.com can be converted when their terms permit use. Text, Markdown, DOCX, and PDF inputs are supported (DOCX/PDF extraction uses the system `unzip`/`pdftotext` tools):
+
+```bash
+node tools/import-packets.js --tournament "Example Open" --year 2024 --difficulty Open --output example-open.jsonl packet.docx
+node tools/build-question-db.js --merge example-open.jsonl
+```
+
+The importer recognizes numbered tossups with `ANSWER:` lines, preserves packet/year/round metadata, normalizes answer markup, and infers broad categories for unlabeled questions. Those metadata fields power the room packet selector, difficulty mode selector, and year-range controls.
+
 ## Nifty Protobowl Trivia
 
 I guess it's a trivia site and I'm never actually going to legitimately finish this README, as it's substantially over 3,000 words and I haven't even finished the introduction to the prequel. I might as well distill the whole thing down to what actually matters— the little bits of trivia that really don't matter but might be amusing to some people with particularly derranged senses of amusement.

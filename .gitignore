@@ -14,3 +14,7 @@ build/*
 deploy/*
 MANAGING.txt
 .DS_Store
+data/.source-cache/
+metadata.log
+data/rooms.json
+data/rooms.json.tmp

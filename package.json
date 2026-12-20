@@ -1,18 +1,21 @@
 {
-  "name": "protobowl",
-  "version": "0.6.0-63",
-  "dependencies": {
-    "express": "3.0.x",
-    "jade": "0.31.x",
-    "mongoose": "^5.13.17",
-    "pg": "^4.3.0",
-    "socket.io": "^2.3.0"
-  },
-  "engines": {
-    "node": ">=0.4"
-  },
-  "subdomain": "protobowl",
-  "scripts": {
-    "start": "web.js"
-  }
+	"name": "protobowl",
+	"version": "0.6.0-63",
+	"dependencies": {
+		"express": "3.0.x",
+		"jade": "0.31.x",
+		"mongoose": "^5.13.17",
+		"pg": "^4.3.0",
+		"socket.io": "^2.3.0"
+	},
+	"engines": {
+		"node": ">=18"
+	},
+	"subdomain": "protobowl",
+	"scripts": {
+		"start": "node web.js",
+		"test": "node test/run-tests.js",
+		"setup": "npm install && npm --prefix tools install",
+		"build:questions": "node tools/build-question-db.js"
+	}
 }

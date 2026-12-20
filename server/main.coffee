@@ -1,7 +1,7 @@
 try 
 	remote = require './remote'
 catch err
-	console.log err
+	console.log err unless err?.code is 'MODULE_NOT_FOUND' and /\.\/remote/.test(err.message || '')
 	remote = require './local'
 
 remote.initialize_remote()
@@ -155,14 +155,14 @@ class SocketQuizRoom extends QuizRoom
 			remote.get_by_id @next_id, cb
 		else
 			category = (if @category is 'custom' then @distribution else @category)
-			remote.get_question @type, @difficulty, category, cb
+			remote.get_question @type, @difficulty, category, cb, @question_filters()
 
 		try
 			remote?.log_seen this
 
 	get_parameters: (type, difficulty, callback) -> remote.get_parameters(type, difficulty, callback)
 
-	count_questions: (type, difficulty, category, cb) -> remote.count_questions(type, difficulty, category, cb) 
+	count_questions: (type, difficulty, category, cb, extra) -> remote.count_questions(type, difficulty, category, cb, extra || @question_filters()) 
 
 	journal: (force) -> 
 		unless @name of journal_queue
@@ -926,17 +926,35 @@ app.use express.bodyParser()
 app.use express.cookieParser()
 
 # authorization and redirects
-app.use (req, res, next) ->
-	res.header("Access-Control-Allow-Origin", "*")
-	res.header("Access-Control-Allow-Methods", "HEAD,GET,PUT,POST,DELETE")
-	res.header("Access-Control-Allow-Headers", "X-Requested-With")
+admin_token_matches = (req) ->
+	expected = process.env.PROTOBOWL_ADMIN_TOKEN
+	return false unless expected
+	provided = req.headers['x-protobowl-admin'] || req.query?.admin_token || req.cookies?.protobowl_admin
+	return provided is expected
 
-	if remote.authorized and /stalkermode/.test(req.path)
-		remote.authorized req, (allow) ->
-			if allow
-				next()
-			else
-				res.redirect "/401"
+loopback_request = (req) ->
+	# Use the direct peer rather than req.ip: trust proxy makes req.ip attacker-controlled.
+	ip = req.connection?.remoteAddress || req.socket?.remoteAddress || ''
+	ip = ip.replace(/^::ffff:/, '')
+	ip in ['127.0.0.1', '::1', 'localhost']
+
+app.use (req, res, next) ->
+	unless /stalkermode/.test(req.path)
+		res.header("Access-Control-Allow-Origin", "*")
+		res.header("Access-Control-Allow-Methods", "HEAD,GET,PUT,POST,DELETE")
+		res.header("Access-Control-Allow-Headers", "X-Requested-With")
+
+	if /stalkermode/.test(req.path)
+		if remote.authorized
+			remote.authorized req, (allow) ->
+				if allow or admin_token_matches(req) or (!process.env.PROTOBOWL_ADMIN_TOKEN and loopback_request(req))
+					next()
+				else
+					res.redirect "/401"
+		else if admin_token_matches(req) or (!process.env.PROTOBOWL_ADMIN_TOKEN and loopback_request(req))
+			next()
+		else
+			res.redirect "/401"
 	else
 		next()
 
@@ -1302,7 +1320,11 @@ app.get '/perf-histogram', (req, res) ->
 
 app.get '/401', (req, res) -> res.render 'auth.jade', {}
 
-app.post '/401', (req, res) -> remote.authenticate(req, res)
+app.post '/401', (req, res) ->
+	if remote.authenticate
+		remote.authenticate(req, res)
+	else
+		res.end('Set PROTOBOWL_ADMIN_TOKEN and retry with the token in a protobowl_admin cookie or x-protobowl-admin header.')
 
 app.get '*', (req, res) ->
 	options = url.parse(req.url)

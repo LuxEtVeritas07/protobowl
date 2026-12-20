@@ -496,6 +496,30 @@ $('.categories').change ->
 
 $('.difficulties').change -> me.set_difficulty $('.difficulties').val()
 
+$('.difficulty-mode').change -> me.set_difficulty_mode $('.difficulty-mode').val()
+
+$('.tournaments').change -> me.set_tournament $('.tournaments').val()
+
+$('.year-min, .year-max').on 'input', ->
+	$('.year-filter').data('editing', true)
+	min_year = parseInt($('.year-min').val(), 10)
+	max_year = parseInt($('.year-max').val(), 10)
+	if min_year > max_year
+		if $(this).hasClass('year-min')
+			max_year = min_year
+			$('.year-max').val max_year
+		else
+			min_year = max_year
+			$('.year-min').val min_year
+	$('.year-range-label').text "#{min_year}-#{max_year}"
+
+$('.year-min, .year-max').change ->
+	$('.year-filter').data('editing', false)
+	me.set_year_range {
+		min: parseInt($('.year-min').val(), 10),
+		max: parseInt($('.year-max').val(), 10)
+	}
+
 # Why should I clutter my mind with general information 
 # when I have men around me who can supply any knowledge I need?
 
@@ -585,6 +609,11 @@ $('.sounds').change ->
 	me.pref 'sounds', $('.sounds')[0].checked
 	$('.sounds').data('ding_sound', new Audio('/sound/ding.wav'))
 
+$('.tts').change ->
+	me.pref 'tts', $('.tts')[0].checked
+	stop_question_speech() unless $('.tts')[0].checked
+	speak_current_question() if $('.tts')[0].checked
+
 mobileLayout = -> 
 	if window.matchMedia
 		matchMedia('(max-width: 768px)').matches
@@ -641,6 +670,21 @@ $('.username').live 'click', (e) ->
 	
 	open_chat()
 	return
+
+
+$('.ignore-user').live 'click', (e) ->
+	e.preventDefault()
+	id = $(this).data('id')
+	ignored_users = {}
+	for key, value of (me.prefs.ignored_users || {})
+		ignored_users[key] = value
+	if ignored_users[id]
+		delete ignored_users[id]
+		$(this).text('Ignore chat')
+	else
+		ignored_users[id] = true
+		$(this).text('Unignore chat')
+	me.pref 'ignored_users', ignored_users
 
 
 $('.banhammer.make-tribunal').live 'click', (e) ->
