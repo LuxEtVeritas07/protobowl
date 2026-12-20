@@ -496,6 +496,24 @@ $('.categories').change ->
 
 $('.difficulties').change -> me.set_difficulty $('.difficulties').val()
 
+$('.year-min, .year-max').change ->
+	min_bound = +$('.year-min').attr('min') || 2000
+	max_bound = +$('.year-max').attr('max') || 2026
+	min_year = +$('.year-min').val()
+	max_year = +$('.year-max').val()
+	if min_year > max_year
+		if $(this).hasClass('year-min')
+			max_year = min_year
+			$('.year-max').val max_year
+		else
+			min_year = max_year
+			$('.year-min').val min_year
+	$('.year-range-label').text(min_year + '–' + max_year)
+	me.set_year_range {
+		min: if min_year <= min_bound then 0 else min_year
+		max: if max_year >= max_bound then 0 else max_year
+	}
+
 # Why should I clutter my mind with general information 
 # when I have men around me who can supply any knowledge I need?
 

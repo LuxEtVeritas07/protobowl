@@ -1,5 +1,31 @@
 # ProtoBowl
 
+## Self-hosting this fork
+
+This fork can run without MongoDB or any external question service:
+
+```sh
+npm install
+npm --prefix tools install
+npm run build
+npm start
+```
+
+Then open `http://localhost:5566/`. Set `PORT` to change the port. Use `npm run watch` instead during development to rebuild automatically. The server reads the bundled compact question chunks from `client/static/questions` (copied into `build/release/questions` by the build), serves them locally with compression and caching, and persists inactive rooms as atomic JSON files under `data/rooms` rather than requiring MongoDB.
+
+Operator-facing security settings:
+
+- `PROTOBOWL_ADMIN_TOKEN` enables `/stalkermode` behind HTTP Basic auth (`admin:<token>`). If unset, the control panel is disabled.
+- `PROTOBOWL_MODERATOR_PASSWORD` enables moderator authentication for room moderators.
+- `PROTOBOWL_COOKIE_SECRET` should be set to a random value before exposing a deployment.
+- Legacy Mozilla Persona login is disabled because the service was shut down; no assertions are sent to a third-party verifier.
+
+The bundled corpus is derived from the public QBReader database backup, whose data originates from packets archived at quizbowlpackets.com. It is included for study and practice use. Packet authors and tournament hosts retain their rights; do not sell the questions or use them commercially without the relevant owners' permission. QBReader also requests copyleft licensing for software that reuses its question data, so downstream redistributors should review that licensing posture before publishing modified copies.
+
+### Question filtering and answer checking
+
+The settings panel retains the original compact interface but adds packet-difficulty choices (Middle School through Nationals College/Open), grouped category and subcategory choices, and minimum/maximum year sliders. Broad MS/HS/College modes remain available. Answer checking now normalizes Unicode punctuation and answerline directives before matching, uses stricter spelling tolerance, and rejects reordered numeric multi-part answers unless the answerline permits any order.
+
 [Try out Protobowl on a public room!](http://protobowl.com/hsquizbowl)
 
 

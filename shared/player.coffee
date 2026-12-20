@@ -792,6 +792,22 @@ class QuizPlayer
 			if size is 0 and @room.category
 				@set_category ''
 
+	set_year_range: (data) ->
+		@touch()
+		return unless @authorized()
+		min_year = Math.max(0, parseInt(data?.min, 10) || 0)
+		max_year = Math.max(0, parseInt(data?.max, 10) || 0)
+		if min_year and max_year and min_year > max_year
+			[min_year, max_year] = [max_year, min_year]
+		@room.year_min = min_year
+		@room.year_max = max_year
+		@room.sync(1)
+		@room.get_size (size) =>
+			if min_year or max_year
+				@verb "limited questions to #{min_year || 'any year'} through #{max_year || 'any year'} (#{size} questions)"
+			else
+				@verb "removed the year limit (#{size} questions)"
+
 	set_category: (data) ->
 		@touch()
 		return unless @authorized()

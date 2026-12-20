@@ -75,6 +75,8 @@ class QuizRoom
 		
 		@difficulty = ''
 		@category = ''
+		@year_min = 0
+		@year_max = 0
 		@max_buzz = null
 		@attempt = null
 		@no_skip = true
@@ -248,6 +250,7 @@ class QuizRoom
 		if @time_freeze
 			@set_time @time_freeze
 			@time_freeze = 0
+			@schedule_answer_reveal?()
 
 	timeout: (delay, callback) ->
 		@clear_timeout()
@@ -282,7 +285,11 @@ class QuizRoom
 
 			@info = {
 				category: question.category, 
+				subcategory: question.subcategory,
+				alternate_subcategory: question.alternate_subcategory,
 				difficulty: question.difficulty, 
+				packet_difficulty: question.packet_difficulty,
+				difficulty_number: question.difficulty_number,
 				tournament: question.tournament, 
 				num: question.num, 
 				year: question.year, 
@@ -343,6 +350,7 @@ class QuizRoom
 				user.history = user.history.slice(-60)
 			
 			@journal()
+			@after_new_question?()
 			@sync(3)
 
 	# So I think this vaguely deserves to be documented because its actually
@@ -386,6 +394,7 @@ class QuizRoom
 		@begin_time = Math.round(now - new_duration * done - remainder)
 		# set the ending time
 		@end_time = Math.round(@begin_time + new_duration + @answer_duration)
+		@schedule_answer_reveal?()
 
 		# test
 		@begin_time = 0 if isNaN(@begin_time)
@@ -395,6 +404,7 @@ class QuizRoom
 	finish: -> 
 		@emit 'finish_question', @time()
 		@set_time @end_time
+		@schedule_answer_reveal?()
 
 	next: ->
 		return if @attempt or @time() <= @end_time
@@ -597,6 +607,8 @@ class QuizRoom
 	# 'I'm sure MINE only works one way,' Alice remarked. 'I can't remember things before they happen.'
 	# 'It's a poor sort of memory that only works backwards,' the Queen remarked.
 
+	sanitize_sync: (data) -> data
+
 	sync: (level = 0) ->
 		data = { real_time: @serverTime() }
 
@@ -661,15 +673,15 @@ class QuizRoom
 						delete @distribution[key]
 					data.distribution = @distribution
 
-				@emit 'sync', data
+				@emit 'sync', @sanitize_sync(data)
 
 			@journal()
 		else
 			if level < 0
 				for id, user of @users when !user.muwave
-					user.emit 'sync', data
+					user.emit 'sync', @sanitize_sync(data)
 			else
-				@emit 'sync', data
+				@emit 'sync', @sanitize_sync(data)
 	
 	journal: -> 0 # unimplemented
 

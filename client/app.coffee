@@ -13,6 +13,7 @@
 #= include ./auth.coffee
 #= include ../shared/player.coffee
 #= include ../shared/room.coffee
+#= include ../shared/taxonomy.coffee
 
 #= include ./webrtc.coffee
 
@@ -323,7 +324,7 @@ online_startup = ->
 		try
 			valid_attempts++
 
-			insecure_socket = io.connect insecure_url || location.hostname, {
+			insecure_socket = io.connect insecure_url || location.origin, {
 				"connect timeout": connection_timeout,
 				"force new connection": true
 			}

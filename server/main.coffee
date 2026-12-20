@@ -7,6 +7,7 @@ catch err
 remote.initialize_remote()
 
 fs = require 'fs'
+path = require 'path'
 http = require 'http'
 https = require 'https'
 querystring = require 'querystring'
@@ -22,21 +23,20 @@ rooms = {}
 {checkAnswer} = require '../shared/checker2'
 
 express = require 'express'
+bodyParser = require 'body-parser'
+cookieParser = require 'cookie-parser'
+compression = require 'compression'
 
 app = express()
 server = http.Server(app)
 
-app.set 'views', "admin"
+admin_dir = path.resolve(__dirname, 'admin')
+app.set 'views', admin_dir
 app.set 'view options', layout: false
 app.set 'trust proxy', true
-app.use '/stalkermode', express.static('admin')
 
 # server = http.Server()
-io = require('socket.io')(server, {
-	'log level': 0,
-	"browser client minification": true,	
-	# 'transports': ['websocket', 'htmlfile', 'xhr-polling']
-})
+io = require('socket.io')(server)
 
 ninjacode = Math.random().toString(36).slice(3)
 
@@ -140,6 +140,33 @@ class SocketQuizRoom extends QuizRoom
 	emit: (name, data) ->
 		io.sockets.in(@name).emit name, data
 
+	sanitize_sync: (data) ->
+		# Answer checking is server-authoritative. Withholding the answer while the
+		# tossup is live removes the trivial console/network cheat without changing
+		# offline play, where the shared room implementation is not sanitized.
+		if data?.answer and @time() < @end_time
+			copy = {}
+			for key, value of data
+				copy[key] = value
+			data = copy
+			data.answer = ''
+		data
+
+
+	after_new_question: -> @schedule_answer_reveal()
+
+	schedule_answer_reveal: ->
+		clearTimeout @__answer_reveal_timeout if @__answer_reveal_timeout
+		return unless @question and @answer
+		return if @time_freeze
+		delay = Math.max(100, @end_time - @time() + 100)
+		@__answer_reveal_timeout = setTimeout =>
+			if @time() >= @end_time
+				@sync(3)
+			else
+				@schedule_answer_reveal()
+		, delay
+
 	check_answer: (attempt, answer, question) -> 
 		opt = {}
 		# if @dystopia
@@ -155,14 +182,14 @@ class SocketQuizRoom extends QuizRoom
 			remote.get_by_id @next_id, cb
 		else
 			category = (if @category is 'custom' then @distribution else @category)
-			remote.get_question @type, @difficulty, category, cb
+			remote.get_question @type, @difficulty, category, cb, @year_min, @year_max
 
 		try
 			remote?.log_seen this
 
 	get_parameters: (type, difficulty, callback) -> remote.get_parameters(type, difficulty, callback)
 
-	count_questions: (type, difficulty, category, cb) -> remote.count_questions(type, difficulty, category, cb) 
+	count_questions: (type, difficulty, category, cb) -> remote.count_questions(type, difficulty, category, cb, @year_min, @year_max) 
 
 	journal: (force) -> 
 		unless @name of journal_queue
@@ -229,6 +256,13 @@ class SocketQuizRoom extends QuizRoom
 			@users[user.id] = u
 			u.deserialize(user)
 
+
+
+socket_by_id = (id) ->
+	if io.sockets.sockets?.get
+		io.sockets.sockets.get(id)
+	else
+		io.sockets.connected?[id]
 
 class SocketQuizPlayer extends QuizPlayer
 	constructor: (room, id) ->
@@ -346,7 +380,7 @@ class SocketQuizPlayer extends QuizPlayer
 	ip: ->
 		ips = []
 		for sock_id in @sockets
-			sock = io.sockets.connected[sock_id]
+			sock = socket_by_id(sock_id)
 			real_ip = sock?.handshake?.address
 			forward_ip = sock?.handshake?.headers?["x-forwarded-for"]
 			addr = (forward_ip || real_ip)
@@ -362,39 +396,12 @@ class SocketQuizPlayer extends QuizPlayer
 
 
 	link: (assertion) ->
-		req = https.request host: "verifier.login.persona.org", path: "/verify", method: "POST", (res) =>
-			body = ''
-			res.on 'data', (chunk) -> body += chunk
-			res.on 'end', =>
-				try
-					response = JSON.parse(body)
-					# console.log response
-					response.cookie = remote.secure_cookie {email: response.email, time: Date.now()}
-					response.exists = (sha1(response.email) of @room.users)
-					@emit 'verify', response
-					# @room.merge_user @id, sha1(response.email)
-					# if response?.status is 'okay'
-		
-		audience_whitelist = ["http://protobowl.com/", "http://pb.nfshost.com/"]
-		
-		if app.settings.env is 'development'
-			audience_whitelist.push "http://localhost:5555/"
-
-		if assertion.audience and assertion.audience in audience_whitelist
-			audience = assertion.audience
-			assertion = assertion.assertion
-		else
-			audience = "http://protobowl.com/"
-
-		console.log 'verifying assertion', assertion, audience
-
-
-		data = querystring.stringify assertion: assertion, audience: audience
-		req.setHeader 'Content-Type', 'application/x-www-form-urlencoded'
-		req.setHeader 'Content-Length', data.length
-		req.write data
-		req.end()
-
+		# Mozilla Persona was shut down in 2016. Keep the socket method as a
+		# graceful no-op rather than sending assertions to a dead third-party service.
+		@emit 'verify', {
+			status: 'error',
+			reason: 'Mozilla Persona authentication is no longer available'
+		}
 
 	update: -> io.sockets.emit 'force_application_update', Date.now()
 
@@ -407,10 +414,10 @@ class SocketQuizPlayer extends QuizPlayer
 			# @pref 'webrtc', false
 
 		@sockets.push sock.id unless sock.id in @sockets
-		blacklist = ['add_socket', 'emit', 'disconnect']
+		blacklist = ['add_socket', 'emit', 'disconnect', 'ban', 'ip_ban', 'ip', 'stahp', 'update', 'disconnect_all', 'touch', 'active', 'online', 'level', 'authorized', 'score', 'metrics', 'rate_limited', 'throttle', 'rate_limit', 'notify', 'secret_verb', 'serialize', 'sync', 'deserialize', 'disconnected', 'accelerate_cleanup', 'inaugurate', 'impeach', 'create_tribunal', 'modlog', 'check_tribunal', 'check_reprimand', 'gestapo']
 		
 		sock.on 'disconnect', =>
-			@sockets = (s for s in @sockets when (s isnt sock.id and io.sockets.connected[s]))
+			@sockets = (s for s in @sockets when (s isnt sock.id and socket_by_id(s)))
 			if @sockets.length is 0
 				# @pref 'webrtc', false
 				@prefs.webrtc = false
@@ -482,7 +489,7 @@ class SocketQuizPlayer extends QuizPlayer
 
 	disconnect_all: ->
 		for sock in @sockets
-			io.sockets.connected?[sock].disconnect(true)
+			socket_by_id(sock)?.disconnect(true)
 
 	emit: (name, data) ->
 		for sock in @sockets
@@ -731,18 +738,19 @@ io.sockets.on 'connection', (sock) ->
 			user.agent_version = agent_version
 			
 			try
+				transport_name = sock.conn?.transport?.name || sock.transport
 				if muwave
 					user.muwave = 100
-				else if sock.transport is 'xhr-polling'
+				else if transport_name is 'xhr-polling'
 					user.muwave = 1
-				else if sock.transport is 'htmlfile'
+				else if transport_name is 'htmlfile'
 					user.muwave = 2
-				else if sock.transport is 'jsonp-polling'
+				else if transport_name is 'jsonp-polling'
 					user.muwave = 3
 				else
 					delete user.muwave
 				if user.muwave
-					user._transport = sock.transport
+					user._transport = transport_name
 					user._headers = sock?.handshake?.headers
 				user._ua = sock?.handshake?.headers?['user-agent']
 			catch err
@@ -752,7 +760,10 @@ io.sockets.on 'connection', (sock) ->
 				user.agent = 'Minibit Android'
 
 			sock.join room_name
-			user.add_socket sock
+			try
+				user.add_socket sock
+			catch err
+				console.error 'failed adding socket', err.stack
 
 
 			real_ip = sock.handshake?.address
@@ -922,8 +933,33 @@ remote.ready ->
 	server.listen port, ->
 		console.log "listening on port", port
 
-app.use express.bodyParser()
-app.use express.cookieParser()
+app.use bodyParser.urlencoded({ extended: false })
+app.use bodyParser.json({ limit: '256kb' })
+app.use cookieParser()
+
+static_candidates = [
+	path.resolve(__dirname, '../release') # compiled build/server
+	path.resolve(__dirname, '../build/release') # source server from repository root
+	path.resolve(process.cwd(), 'release')
+	path.resolve(process.cwd(), 'build/release')
+	path.resolve(__dirname, '../debug') # compiled build/server
+	path.resolve(__dirname, '../build/debug') # source server from repository root
+	path.resolve(process.cwd(), 'debug')
+	path.resolve(process.cwd(), 'build/debug')
+]
+static_dir = null
+for candidate in static_candidates
+	if fs.existsSync(path.join(candidate, 'app.html'))
+		static_dir = candidate
+		break
+
+if static_dir
+	# gzip/deflate is particularly important for the compact question chunks; they
+	# are textual JSON and compress to roughly a third of their transfer size.
+	app.use compression()
+	app.use express.static static_dir, { maxAge: 1000 * 60 * 60 * 24 }
+else
+	console.error 'static client directory not found'
 
 # authorization and redirects
 app.use (req, res, next) ->
@@ -931,15 +967,26 @@ app.use (req, res, next) ->
 	res.header("Access-Control-Allow-Methods", "HEAD,GET,PUT,POST,DELETE")
 	res.header("Access-Control-Allow-Headers", "X-Requested-With")
 
-	if remote.authorized and /stalkermode/.test(req.path)
-		remote.authorized req, (allow) ->
-			if allow
-				next()
-			else
-				res.redirect "/401"
-	else
-		next()
+	if /stalkermode/.test(req.path)
+		# The remoteless/local deployment historically exposed this entire control
+		# panel whenever no remote authorization adapter existed, including the
+		# ninja escalation code. Require explicit operator configuration instead.
+		admin_token = process.env.PROTOBOWL_ADMIN_TOKEN
+		unless admin_token
+			res.status(403).end(' stalkermode is disabled. Set PROTOBOWL_ADMIN_TOKEN to enable it. ')
+			return
+		header = req.headers.authorization || ''
+		valid = false
+		if header.slice(0, 6) is 'Basic '
+			try
+				valid = Buffer.from(header.slice(6), 'base64').toString() is "admin:#{admin_token}"
+		unless valid
+			res.setHeader 'WWW-Authenticate', 'Basic realm="protobowl-admin"'
+			res.status(401).end('admin authentication required')
+			return
+	next()
 
+app.use '/stalkermode', express.static(admin_dir)
 
 app.post '/stalkermode/announce', (req, res) ->
 	io.sockets.emit 'chat', {
@@ -1030,7 +1077,7 @@ app.post '/stalkermode/delete_room/:room', (req, res) ->
 	if rooms?[req.params.room.replace(/~/g, '/')]?.users
 		for id, u of rooms[req.params.room.replace(/~/g, '/')].users
 			for sock in u.sockets
-				io.sockets.connected?[sock].disconnect(true)
+				socket_by_id(sock)?.disconnect(true)
 	rooms[req.params.room.replace(/~/g, '/')] = new SocketQuizRoom(req.params.room.replace(/~/g, '/'))
 	res.redirect "/stalkermode/room/#{req.params.room}"
 
@@ -1039,7 +1086,7 @@ app.post '/stalkermode/disco_room/:room', (req, res) ->
 	if rooms?[req.params.room.replace(/~/g, '/')]?.users
 		for id, u of rooms[req.params.room.replace(/~/g, '/')].users
 			for sock in u.sockets
-				io.sockets.connected?[sock].disconnect(true)
+				socket_by_id(sock)?.disconnect(true)
 	res.redirect "/stalkermode/room/#{req.params.room}"
 
 app.post '/stalkermode/chlvl/:room/:level', (req, res) ->
@@ -1107,7 +1154,7 @@ app.post '/stalkermode/disco/:room/:user', (req, res) ->
 	# for sock in u.sockets:
 	# 	console.log(io.sockets.to(sock))
 
-	io.sockets.connected?[sock].disconnect(true) for sock in u.sockets
+	socket_by_id(sock)?.disconnect(true) for sock in u.sockets
 	res.redirect "/stalkermode/user/#{req.params.room}/#{req.params.user}"
 
 app.get '/stalkermode', (req, res) ->
@@ -1300,13 +1347,17 @@ app.get '/perf-histogram', (req, res) ->
 	res.header 'content-type', 'text/plain'
 	res.end weighted_avg + '\n' + util.inspect(perf_hist)
 
-app.get '/401', (req, res) -> res.render 'auth.jade', {}
+app.get '/401', (req, res) -> res.status(410).end('legacy authentication is unavailable')
 
-app.post '/401', (req, res) -> remote.authenticate(req, res)
+app.post '/401', (req, res) -> res.status(410).end('legacy authentication is unavailable')
+
+app.get '/offline', (req, res) ->
+	return res.status(404).end('offline client unavailable') unless static_dir
+	res.sendFile path.join(static_dir, 'offline.html')
 
 app.get '*', (req, res) ->
-	options = url.parse(req.url)
-	options.host = 'protobowl.com'
-	options.protocol = 'http'
-	res.writeHead 301, {Location: url.format(options)}
-	res.end()
+	# Self-hosted deployments serve both the application shell and static assets.
+	# Extensionless paths are multiplayer room names and receive the same shell.
+	return res.status(404).end('not found') if /\.[A-Za-z0-9]+$/.test(url.parse(req.url).pathname || '')
+	return res.status(404).end('client unavailable') unless static_dir
+	res.sendFile path.join(static_dir, 'app.html')

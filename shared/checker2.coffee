@@ -1,3 +1,45 @@
+normalize_unicode_punctuation = (text) ->
+	(text + '')
+		.replace(/[‘’]/g, "'")
+		.replace(/[“”]/g, '"')
+		.replace(/[‐‑‒–—―]/g, '-')
+		.replace(/[∕]/g, '/')
+
+strip_answer_directives = (answer) ->
+	normalize_unicode_punctuation(answer)
+		.replace(/\[[^\]]*\]/g, ' ')
+		.replace(/\([^\)]*\)/g, ' ')
+		.replace(/<[^>]+>/g, '')
+		.replace(/[\{\}]/g, '')
+		.replace(/\s+/g, ' ')
+		.trim()
+
+canonical_answer_text = (text) ->
+	if removeDiacritics?
+		remove_diacritics = removeDiacritics
+	else
+		remove_diacritics = require('./lib/removeDiacritics').removeDiacritics
+
+	remove_diacritics(normalize_unicode_punctuation(text).toLowerCase())
+		.replace(/[^\w\s]/g, ' ')
+		.replace(/\s+/g, ' ')
+		.trim()
+
+compact_answer_text = (text) -> canonical_answer_text(text).replace(/\s+/g, '')
+
+numeric_sequence = (text) ->
+	(canonical_answer_text(text).match(/\b\d+\b/g) || [])
+
+same_multiset = (left, right) ->
+	return false unless left.length is right.length
+	counts = {}
+	for item in left
+		counts[item] = (counts[item] || 0) + 1
+	for item in right
+		counts[item] = (counts[item] || 0) - 1
+		return false if counts[item] < 0
+	true
+
 tokenize_line = (answer) ->
 	if answer.split(' ').length is 1 and answer.indexOf('{') is -1 and answer.indexOf('}') is -1
 		answer = '{' + answer + '}'
@@ -169,7 +211,7 @@ fuzzy_search = (needle, haystack) ->
 	
 	stem = stemmer_cleanup(needle)
 	
-	ERROR_RATIO = 0.25 # magic number i pulled out of my ass
+	ERROR_RATIO = 0.1 # conservative spelling tolerance; exact/unicode cleanup happens before fuzzy matching
 	
 	composite_acronym = ''
 	for word in haystack.split(/\s|\-/)
@@ -188,7 +230,11 @@ fuzzy_search = (needle, haystack) ->
 		
 		# console.log plaid, word, needle
 
-		return true if plaid <= ERROR_RATIO
+		# Single substitutions in short and medium-length words are often entirely
+		# different answers (carbonyl/carboxyl is the canonical quizbowl example).
+		# Permit them only in longer words where typographical errors are more likely.
+		substitution_like = plain is 1 and word.length is needle.length and word.length < 10
+		return true if plaid <= ERROR_RATIO and not substitution_like
 		
 		xylem = stemmer_cleanup(word)
 
@@ -199,7 +245,7 @@ fuzzy_search = (needle, haystack) ->
 		
 		return true if frac <= ERROR_RATIO
 
-		if needle.length > 6 and word.indexOf(needle.slice(0, 4)) is 0
+		if needle.length > 6 and word.length < needle.length and word.indexOf(needle.slice(0, 4)) is 0
 			# this is for incomplete statements and the ilk
 
 			return true
@@ -401,6 +447,23 @@ check_answer = (tokens, text, question = '', config = {}) ->
 
 safeCheckAnswer = (compare, answer, question, config = {}) ->
 	try
+		# Exact matches should never fail because of curly quotes, dashes, slashes,
+		# brackets, or harmless parenthetical instructions in the source answerline.
+		compact_guess = compact_answer_text(compare)
+		compact_canonical = compact_answer_text(strip_answer_directives(answer))
+		compact_full_answer = compact_answer_text(answer.replace(/[\{\}]/g, ''))
+		if compact_guess and (compact_guess is compact_canonical or compact_guess is compact_full_answer)
+			return true
+
+		# Ordered multi-select answers are not commutative unless the answerline
+		# explicitly says so. Reject permutations of the same numeric sequence.
+		answer_numbers = numeric_sequence(strip_answer_directives(answer))
+		guess_numbers = numeric_sequence(compare)
+		if answer_numbers.length >= 3 and same_multiset(answer_numbers, guess_numbers)
+			ordered = answer_numbers.join(' ') is guess_numbers.join(' ')
+			any_order = /any order|in any order|order does not matter/i.test(answer)
+			return false if not ordered and not any_order
+
 		tokens = tokenize_line(answer)
 		result = check_answer(tokens, compare, question, config)
 		if result is 'accept'
