@@ -75,6 +75,9 @@ class QuizRoom
 		
 		@difficulty = ''
 		@category = ''
+		@packet_difficulty = ''
+		@min_year = null
+		@max_year = null
 		@max_buzz = null
 		@attempt = null
 		@no_skip = true
@@ -161,6 +164,19 @@ class QuizRoom
 
 	count_questions: (type, difficulty, category, cb) ->
 		@log 'NOT IMPLEMENTED (question counting)'
+
+	get_packet_difficulties: (type, cb) ->
+		cb []
+
+	get_year_bounds: (type, cb) ->
+		cb null, null
+
+	filter_options: ->
+		{
+			packet_difficulty: @packet_difficulty,
+			min_year: @min_year,
+			max_year: @max_year
+		}
 
 	get_size: (cb, type = @type, difficulty = @difficulty, category = @category) ->
 		@count_questions type, difficulty, (if category is 'custom' then @distribution else category), (count) ->
@@ -289,7 +305,9 @@ class QuizRoom
 				date: question.date,
 				group: question.group,
 				tags: question.tags,
-				round: question.round
+				round: question.round,
+				packet_difficulty: question.packet_difficulty,
+				subcategory: question.subcategory
 			}
 			
 			@value = question.value || null
@@ -299,9 +317,12 @@ class QuizRoom
 				.replace(/^\[.*?\]/, '')
 				.replace(/\n/g, ' ')
 				.replace(/\s+/g, ' ')
-			@answer = question.answer
-				.replace(/\<\w\w\>/g, '')
-				.replace(/\[\w\w\]/g, '')
+			if cleanAnswerLine?
+				clean_answer = cleanAnswerLine
+			else
+				clean_answer = require('./answerline').cleanAnswerLine
+
+			@answer = clean_answer(question.answer)
 
 			@qid = question?._id?.toString() || question?.qid || question?.id || 'question_id'
 			
@@ -392,7 +413,9 @@ class QuizRoom
 		@end_time = 0 if isNaN(@end_time)
 
 
-	finish: -> 
+	finish: ->
+		if @hide_answer
+			@emit 'reveal_answer', { qid: @qid, answer: @answer }
 		@emit 'finish_question', @time()
 		@set_time @end_time
 
@@ -635,7 +658,11 @@ class QuizRoom
 				user
 
 		if level >= 3
-			data[attr] = this[attr] for attr in level3
+			for attr in level3
+				if attr is 'answer' and @hide_answer and @time() < @end_time
+					data[attr] = null
+				else
+					data[attr] = this[attr]
 
 		if level >= 4
 			data[attr] = this[attr] for attr in level4
@@ -661,7 +688,11 @@ class QuizRoom
 						delete @distribution[key]
 					data.distribution = @distribution
 
-				@emit 'sync', data
+				@get_packet_difficulties @type, (packet_difficulties) =>
+					data.packet_difficulties = packet_difficulties
+					@get_year_bounds @type, (min_year, max_year) =>
+						data.year_extent = { min: min_year, max: max_year }
+						@emit 'sync', data
 
 			@journal()
 		else

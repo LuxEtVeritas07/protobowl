@@ -4,7 +4,7 @@ tokenize_line = (answer) ->
 
 	tokens = answer
 		.replace(/([\{\}\[\]\;\-\:\,\&\(\)\/])/g, " $1 ") # wrap all the special delimiting symbols		
-		.replace(/'|"/g, '') # the apostrophes and quotes are useless
+		.replace(/['"‘’“”`]/g, '') # apostrophes and quotes are useless
 		.replace(/\./g, ' ') # remove periods because they're kind of useless
 		.replace(/\ +/g, ' ') # condense multiple spaces
 		.trim() # removing leading and trailing spaces
@@ -38,7 +38,7 @@ tokenize_line = (answer) ->
 	# console.log completed
 
 	# parse statements in reverse order for situations like accept either
-	for group in completed.reverse()
+	parsed = for group in completed.reverse()
 		prefix_words = ["do","not","accept","or","prompt", "on", "just", "don't", "either", "i", "guess"]
 		# ,"on", "either", "underlined", "portion", "equivalents", "equivalent", "word", "forms", "like", "any", "other", "in", "order"
 		suffix_words = ["is", "read", "stated", "mentioned", "at", "any", "time"]
@@ -74,6 +74,18 @@ tokenize_line = (answer) ->
 
 		# console.log [prefix, front, preposition, back, suffix]
 		[prefix, front, preposition, back, suffix]
+
+	# Answer lines often say "do not accept or prompt on X". Naively
+	# splitting at "or" leaves an empty negative clause followed (in reverse
+	# parse order) by what looks like an ordinary prompt clause. Reattach the
+	# negation so the matcher can enforce the writer's explicit instruction.
+	for group, index in parsed
+		[prefix, front, preposition, back, suffix] = group
+		if 'not' in prefix and 'accept' in prefix and front.length is 0 and index > 0
+			target = parsed[index - 1]
+			target[0] = ['not'].concat(target[0]) unless 'not' in target[0]
+
+	parsed
 
 equivalence_map = do ->
 	list = [
@@ -131,6 +143,69 @@ equivalence_map = do ->
 	return map
 	
 
+number_words =
+	zero: 0, one: 1, first: 1, two: 2, second: 2, three: 3, third: 3,
+	four: 4, fourth: 4, five: 5, fifth: 5, six: 6, sixth: 6,
+	seven: 7, seventh: 7, eight: 8, eighth: 8, nine: 9, ninth: 9,
+	ten: 10, tenth: 10, eleven: 11, eleventh: 11, twelve: 12, twelfth: 12,
+	thirteen: 13, thirteenth: 13, fourteen: 14, fourteenth: 14,
+	fifteen: 15, fifteenth: 15, sixteen: 16, sixteenth: 16,
+	seventeen: 17, seventeenth: 17, eighteen: 18, eighteenth: 18,
+	nineteen: 19, nineteenth: 19, twenty: 20, twentieth: 20,
+	thirty: 30, thirtieth: 30, forty: 40, fortieth: 40, fifty: 50, fiftieth: 50,
+	sixty: 60, sixtieth: 60, seventy: 70, seventieth: 70,
+	eighty: 80, eightieth: 80, ninety: 90, ninetieth: 90
+
+parse_number_text = (text) ->
+	return null unless text
+	normalized = text.toLowerCase()
+		.replace(/(\d+)(st|nd|rd|th)\b/g, '$1')
+		.replace(/-/g, ' ')
+		.replace(/[^a-z0-9 ]/g, ' ')
+		.replace(/\s+/g, ' ')
+		.trim()
+	return null unless normalized
+	if /^\d+$/.test(normalized)
+		return parseInt(normalized, 10)
+	words = normalized.split(' ')
+	values = []
+	for word in words
+		if /^\d+$/.test(word)
+			values.push parseInt(word, 10)
+		else if word of number_words
+			values.push number_words[word]
+		else if word in ['hundred', 'thousand']
+			values.push word
+		else
+			return null
+	return null unless values.length
+
+	# Years are conventionally spoken as two two-digit groups:
+	# "nineteen eighty-four" means 19 * 100 + 84, not 103.
+	if values.length >= 2 and 'hundred' not in values and 'thousand' not in values
+		first = values[0]
+		rest = 0
+		valid_rest = true
+		for value in values.slice(1)
+			if typeof value is 'number' and value < 100
+				rest += value
+			else
+				valid_rest = false
+		if valid_rest and 10 <= first <= 99 and 0 < rest < 100
+			return first * 100 + rest
+
+	total = 0
+	current = 0
+	for value in values
+		if value is 'hundred'
+			current *= 100
+		else if value is 'thousand'
+			total += current * 1000
+			current = 0
+		else
+			current += value
+	total + current
+
 stemmer_cleanup = (text) ->
 	if PorterStemmer?
 		stemmer = PorterStemmer
@@ -156,7 +231,13 @@ fuzzy_search = (needle, haystack) ->
 		.replace(/\.\s?/g, ' ')
 		# .replace(/([A-Z])\.\s?([A-Z])/g, '$1$2') # this helps the acronym detector
 		# .replace(/([A-Za-z])\.?\s/g, '$1 ') # this helps the acronym detector
+	proper_needle = /^[A-Z]/.test(needle)
 	needle = remove_diacritics(needle.toLowerCase())
+
+	needle_number = parse_number_text(needle)
+	haystack_number = parse_number_text(haystack)
+	if needle_number isnt null and haystack_number isnt null and needle_number is haystack_number
+		return 'NUMERIC'
 	
 	# console.log needle, haystack
 
@@ -185,10 +266,24 @@ fuzzy_search = (needle, haystack) ->
 
 		plain = damlev(word, needle)
 		plaid = plain / Math.min(word.length, needle.length)
+		error_ratio = ERROR_RATIO
+		# Short proper nouns have many confusable near-neighbors in quizbowl
+		# (Monet/Manet is the canonical example). Keep fuzzy matching for
+		# ordinary words, but require a materially larger edit distance for
+		# short capitalized answer tokens.
+		strict_proper = proper_needle and word.length is needle.length and 4 <= word.length <= 6
+		if strict_proper
+			error_ratio = 0.19
 		
 		# console.log plaid, word, needle
 
-		return true if plaid <= ERROR_RATIO
+		if strict_proper
+			# The edit distance is already cost-weighted. For short proper
+			# nouns, do not dilute a vowel-only substitution by word length;
+			# that substitution often names a different person or work.
+			return true if plain <= error_ratio
+		else
+			return true if plaid <= error_ratio
 		
 		xylem = stemmer_cleanup(word)
 
@@ -197,7 +292,10 @@ fuzzy_search = (needle, haystack) ->
 
 		# console.log frac, word, needle
 		
-		return true if frac <= ERROR_RATIO
+		if strict_proper
+			return true if diff <= error_ratio
+		else
+			return true if frac <= error_ratio
 
 		if needle.length > 6 and word.indexOf(needle.slice(0, 4)) is 0
 			# this is for incomplete statements and the ilk
@@ -218,8 +316,8 @@ fuzzy_search = (needle, haystack) ->
 
 			
 	if 2 <= composite_acronym.length <= 4
-		# console.log composite_acronym
-		if composite_acronym.toLowerCase().indexOf(needle[0]) isnt -1
+		common_acronym_words = ['AM', 'AN', 'AS', 'AT', 'BE', 'BY', 'DO', 'GO', 'HE', 'IF', 'IN', 'IS', 'IT', 'ME', 'MY', 'NO', 'OF', 'OH', 'ON', 'OR', 'SO', 'TO', 'UP', 'US', 'WE']
+		if composite_acronym not in common_acronym_words and composite_acronym.toLowerCase().indexOf(needle[0]) isnt -1
 			return 'ACRONYM'
 
 
@@ -229,22 +327,82 @@ fuzzy_search = (needle, haystack) ->
 	return false
 
 
+acronyms_for_front = (front) ->
+	segments = []
+	current = []
+	current_bold = null
+	for [bold, token] in front
+		if current_bold isnt null and bold isnt current_bold
+			segments.push current if current.length
+			current = []
+		current_bold = bold
+		current.push token
+	segments.push current if current.length
+	all_tokens = []
+	for [bold, token] in front
+		all_tokens.push token
+	segments.push all_tokens
+
+	acronyms = []
+	for segment in segments
+		letters = []
+		for token in segment
+			clean = token.replace(/[^A-Za-z0-9]/g, '')
+			continue unless clean
+			letters.push clean.charAt(0).toUpperCase()
+		acronym = letters.join('')
+		if 2 <= acronym.length <= 8 and acronym not in acronyms
+			acronyms.push acronym
+	acronyms
+
+text_has_acronym = (text, acronym) ->
+	return false unless acronym
+	words = (text.toUpperCase().replace(/[^A-Z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim().split(' '))
+	common_words = ['AM', 'AN', 'AS', 'AT', 'BE', 'BY', 'DO', 'GO', 'HE', 'IF', 'IN', 'IS', 'IT', 'ME', 'MY', 'NO', 'OF', 'OH', 'ON', 'OR', 'SO', 'TO', 'UP', 'US', 'WE']
+	explicit_uppercase = acronym.length is 2 and text.indexOf(acronym) isnt -1
+	for word in words when word
+		continue if acronym.length is 2 and not explicit_uppercase and word in common_words
+		return true if word is acronym
+	compact = words.join('')
+	return true if compact is acronym and !(acronym.length is 2 and not explicit_uppercase and compact in common_words)
+	singles = ''
+	for word in words when word
+		if word.length is 1
+			singles += word
+		else
+			singles += ' '
+	single_compact = singles.replace(/\s+/g, '')
+	return true if single_compact.indexOf(acronym) isnt -1 and !(acronym.length is 2 and not explicit_uppercase and single_compact in common_words)
+	false
+
 check_answer = (tokens, text, question = '', config = {}) ->
 	# these are words which are deemed to be trivial and thus not counted as unbold (though may still be counted as bold)
 	text = text
 		.replace(/[^\w\s\-\+]/g, '')
 		.replace(/l(ol)+/g, 'lol')
 		.replace(/\s+/g, ' ')
-		.replace(/'|"/g, '') # the apostrophes and quotes are useless
+		.replace(/['"‘’“”`]/g, '') # apostrophes and quotes are useless
 		.replace(/\./g, ' ') # remove periods because they're kind of useless
 		.replace(/\ +/g, ' ') # condense multiple spaces
 		.trim() # removing leading and trailing spaces
 
-	stopwords = "a and any as at election battle war by can de do for from have her him his in is it l la le my o of on or she so that the this to was y lol derp merp haha".split(' ')
+	stopwords = "a and any as at election battle war by can de do for from have her him his in is it l la le my o of on or she so that the this to was y lol derp merp haha river mount lake city state".split(' ')
+
+	# Recognize standard multiword acronyms directly. The token-by-token
+	# matcher historically handled some of these implicitly, but compound
+	# input such as "LOTR: ROTK" confused the length-based anti-sniping
+	# heuristic even when the correct acronym was explicit.
+	for [prefix, front, preposition, back, suffix] in tokens
+		continue if 'not' in prefix or 'prompt' in prefix
+		for acronym in acronyms_for_front(front)
+			if text_has_acronym(text, acronym)
+				return 'accept'
 
 	judgements = []
 	index = 0
 	mode_either = false
+	negative_reject = false
+	numeric_equivalent_matches = 0
 	cat_tokens = []
 
 	all_tokens = []
@@ -278,6 +436,7 @@ check_answer = (tokens, text, question = '', config = {}) ->
 		acronym_matches = 0
 		text_matches = 0
 		partial_matches = 0
+		numeric_matches = 0
 		processed = for [bold, token] in front
 			match = fuzzy_search(token, text)
 			if match is 'PARTIAL'
@@ -290,6 +449,10 @@ check_answer = (tokens, text, question = '', config = {}) ->
 					match = false
 				else
 					acronym_matches++
+			else if match is 'NUMERIC'
+				numeric_matches++
+				numeric_equivalent_matches++
+				text_matches++
 			else if match
 				text_matches++
 			
@@ -348,7 +511,15 @@ check_answer = (tokens, text, question = '', config = {}) ->
 			# console.log 'either'
 			mode_either = true
 		else if 'not' in prefix
-			0 # noop can not handle these things
+			negative_length = 0
+			for [bold, token] in front
+				negative_length += token.length
+			# A negated answer normally names the whole disallowed response
+			# ("just Georgia" or "AIDS"). If the response is substantially
+			# longer, it may instead be the complete correct answer containing
+			# the negated words, so only reject close exact-length matches.
+			if level >= 1 and text.length <= negative_length + 3
+				negative_reject = true
 		else if 'prompt' in prefix
 			if level is 2
 				judgements.push [matchiness, 1]
@@ -365,6 +536,8 @@ check_answer = (tokens, text, question = '', config = {}) ->
 				judgements.push [matchiness, 0]
 	
 	# console.log judgements
+
+	return 'reject' if negative_reject
 
 	sorted = judgements.sort ([_a, a], [_b, b]) -> b - a
 
@@ -388,7 +561,7 @@ check_answer = (tokens, text, question = '', config = {}) ->
 
 	# console.log cat_tokens, question_match
 
-	if match_frac < 0.6 or (match_diff < -7 and match_frac < 0.7)
+	if numeric_equivalent_matches is 0 and (match_frac < 0.6 or (match_diff < -7 and match_frac < 0.7))
 		return 'reject'
 	if judgement is 0
 		return 'reject'
@@ -414,5 +587,8 @@ safeCheckAnswer = (compare, answer, question, config = {}) ->
 
 if exports?
 	exports.checkAnswer = safeCheckAnswer
+	exports.tokenize_line = tokenize_line
+	exports.raw_check_answer = check_answer
+	exports.parse_number_text = parse_number_text
 else if window?
 	window.checkAnswer = safeCheckAnswer

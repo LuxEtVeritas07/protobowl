@@ -1,4 +1,4 @@
-doctype 5
+doctype html
 html(lang="en")
 	head
 		title USER INFO
@@ -83,7 +83,7 @@ html(lang="en")
 						| IP Address: <code>#{ip}</code> 
 					p
 						| Reverse Lookup: 	
-						script
+						script.
 							(function(){
 								var id = 'l' + Math.random().toString(36).slice(4);
 								document.write('<code id="'+id+'">...</code>')
@@ -100,19 +100,19 @@ html(lang="en")
 
 				p
 					| Created: 
-					mixin time(user.created)
+					+time(user.created)
 
 				p
 					| Last Session: 
-					mixin time(user.last_session)
+					+time(user.last_session)
 				
 				p
 					| Last Action: 
-					mixin time(user.last_action)
+					+time(user.last_action)
 				
 				p
 					| Time Spent: 
-					mixin duration(user.time_spent)
+					+duration(user.time_spent)
 
 				p
 					| User Agent: <code>#{user._ua}</code>

@@ -1,4 +1,4 @@
-doctype 5
+doctype html
 html(lang="en")
 	head
 		title STALKERMODE
@@ -69,10 +69,10 @@ html(lang="en")
 					if !('users' in user)
 						a(href="/stalkermode/user/#{user.room.name.replace(/\//g, '~')}/#{user.id}") &rarr; 
 					| (last seen 
-					mixin time(user.last_action)
+					+time(user.last_action)
 					| )
 					| online for 
-					mixin duration(user.time_spent)
+					+duration(user.time_spent)
 					ul
 						li 
 							//- | score: 
@@ -107,15 +107,15 @@ html(lang="en")
 					ul
 						each user, id in room.users
 							if user.active()
-								mixin display_user(user)
+								+display_user(user)
 					ul.idle
 						each user, id in room.users
 							if user.online() && !user.active()
-								mixin display_user(user)
+								+display_user(user)
 					ul.offline
 						each user, id in room.users
 							if !user.online()
-								mixin display_user(user)
+								+display_user(user)
 
 			h1 STALKERMODE ENGAGED
 			h3 codename <code>#{codename}</code> ninjacode <code>#{ninjacode}</code>
@@ -185,13 +185,13 @@ html(lang="en")
 				| &mu;wave: #{muwave_online} (#{(100 * muwave_online / (online + 0.1)).toFixed(1)}%) online #{muwave_users} total, 
 				| Message Count: #{message_count}, 
 				| Time Spent: 
-				mixin duration(time_spent), 
+				+duration(time_spent)
 				| Journal Queue: #{queue}
 			p Server started 
-				mixin time(start)
+				+time(start)
 
 			p Time spent 
-				mixin duration(total_seconds_active * 1000)
+				+duration(total_seconds_active * 1000)
 
 			p Human time / Server time: #{(total_seconds_active / ((Date.now() - start) / 1000)).toFixed(2)}
 
@@ -207,7 +207,7 @@ html(lang="en")
 				- var sorted_names = Object.keys(rooms).sort(function(b,a){return weight_room(rooms[a]) - weight_room(rooms[b])})
 				each room_name in sorted_names
 					- var room = rooms[room_name]
-					mixin display_room(room, room_name)
+					+display_room(room, room_name)
 
 
 

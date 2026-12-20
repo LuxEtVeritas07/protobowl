@@ -14,3 +14,11 @@ build/*
 deploy/*
 MANAGING.txt
 .DS_Store
+metadata.log
+qanta-buzz.log
+data/rooms/
+data/reports.jsonl
+.question-cache/
+.packet-cache/
+__pycache__/
+*.pyc

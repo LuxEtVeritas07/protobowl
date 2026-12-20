@@ -1,4 +1,4 @@
-doctype 5
+doctype html
 html(lang="en")
 	head
 		//- for posterity, let it be known that the only reason this is called control.jade
@@ -66,10 +66,10 @@ html(lang="en")
 			else
 				p
 					| Created: 
-					mixin time(room.created)
+					+time(room.created)
 				p
 					| Time Active: 
-					mixin duration(room.time_spent)
+					+duration(room.time_spent)
 				p
 					| Percent Active: #{(100 * room.time_spent / (Date.now() - Math.max(room.created, 1373041223000))).toFixed(3)}%
 				
@@ -88,11 +88,11 @@ html(lang="en")
 
 				p
 					| Last Active: 
-					mixin time(room.last_action)
+					+time(room.last_action)
 
 				p
 					| Last Archived: 
-					mixin time(room.archived)
+					+time(room.archived)
 
 
 				pre= text

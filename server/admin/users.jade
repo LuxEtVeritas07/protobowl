@@ -1,4 +1,4 @@
-doctype 5
+doctype html
 html(lang="en")
 	head
 		title STALKERMODE
@@ -69,8 +69,8 @@ html(lang="en")
 								td= m.recall.toFixed(3)
 								td= m.f1.toFixed(3)
 								td(sorttable_customkey="#{user.time_spent}", title="#{user.time_spent}")
-									mixin duration(user.time_spent)
+									+duration(user.time_spent)
 								td(sorttable_customkey="#{user.last_action}")
-									mixin time(user.last_action)
+									+time(user.last_action)
 								td= user._ips
 

@@ -65,6 +65,19 @@ div.span3.thumbnail
 						i.icon-briefcase
 					select.padd-on.difficulties(style="width: 60px; border-right: 0")
 					select.input.categories(style="border-left: 0")
+			div.expando
+				div.input-prepend
+					span.add-on(style="width:21px", title="Packet difficulty", rel='tooltip')
+						i.icon-signal
+					select.input.packet-difficulties
+			div.expando
+				div.input-prepend
+					span.add-on(style="width:21px", title="Packet year range", rel='tooltip')
+						i.icon-calendar
+					div.input.years(style="padding: 4px 6px")
+						input.year-min(type="range", style="width: 100%")
+						input.year-max(type="range", style="width: 100%")
+						div.year-range-label(style="font-size: 11px; text-align: center") All years
 
 			div.custom-category(style="display:none")
 

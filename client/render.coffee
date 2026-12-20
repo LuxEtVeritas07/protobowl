@@ -103,6 +103,11 @@ renderParameters = ->
 
 	for cat in room.categories
 		$('.categories')[0].options.add new Option(cat, cat)
+
+	$('.packet-difficulties option').remove()
+	$('.packet-difficulties')[0].options.add new Option('Any packet', '')
+	for dif in (room.packet_difficulties || [])
+		$('.packet-difficulties')[0].options.add new Option(dif, dif)
 		
 	render_categories()
 
@@ -121,6 +126,25 @@ renderUpdate = ->
 
 	$('.categories').val room.category
 	$('.difficulties').val room.difficulty
+	$('.packet-difficulties').val room.packet_difficulty || ''
+
+	if room.year_extent and room.year_extent.min and room.year_extent.max
+		extent_min = room.year_extent.min
+		extent_max = room.year_extent.max
+		$('.year-min, .year-max').prop 'min', extent_min
+		$('.year-min, .year-max').prop 'max', extent_max
+		selected_min = room.min_year || extent_min
+		selected_max = room.max_year || extent_max
+		unless $('.year-min').is(':focus')
+			$('.year-min').val selected_min
+		unless $('.year-max').is(':focus')
+			$('.year-max').val selected_max
+		if room.min_year or room.max_year
+			$('.year-range-label').text "#{selected_min}-#{selected_max}"
+		else
+			$('.year-range-label').text "All years (#{extent_min}-#{extent_max})"
+	else
+		$('.year-range-label').text 'All years'
 	$('.multibuzz').prop 'checked', !room.max_buzz
 	$('.allowskip').prop 'checked', !room.no_skip
 	$('.allowpause').prop 'checked', !room.no_pause
@@ -341,6 +365,9 @@ renderTimer = ->
 			else
 				$('.buzzbtn').disable (ms < 0 or elapsed < 100)
 		if ms < 0
+			unless room.answer or $('.bundle.active').data('answer_requested') is room.qid
+				$('.bundle.active').data('answer_requested', room.qid)
+				me.request_answer? { qid: room.qid }
 			$('.bundle.active').addClass('revealed')
 			update_visibility()
 
@@ -1195,7 +1222,10 @@ create_bundle = (info) ->
 		field info.tournament
 	
 	field info.difficulty
-	field info.category
+	if info.subcategory and info.subcategory isnt info.category
+		field info.category + ' / ' + info.subcategory
+	else
+		field info.category
 
 	if info.group
 		field(info.group).css('font-weight', 'bold')
@@ -1213,6 +1243,7 @@ create_bundle = (info) ->
 	
 	answer = $('<li>').addClass('pull-right answer')
 	pad_answer = $('<li>').addClass('pull-right answer')
+	info.answer = '' unless info.answer
 	padding_text = rewrite_word(info.answer)
 
 	# text = info.answer.replace /[a-z]+/gi, (e) ->
@@ -1245,8 +1276,23 @@ create_bundle = (info) ->
 # $('.bundle').not('.active').add('.bundle.revealed').find('.answer').not('.done').replaceWith(function(){return $(this).data('actual_answer').addClass('done')})
 
 update_visibility = ->
-	$('.bundle').not('.active').add('.bundle.revealed').find('.answer').not('.done').replaceWith -> 
-		$(this).data('actual_answer').addClass('done')
+	revealable = $('.bundle').not('.active').add('.bundle.revealed').find('.answer').not('.done').filter ->
+		actual = $(this).data('actual_answer')
+		return false unless actual
+		return true if (actual.text() || '').trim()
+		return false unless room.answer
+		bundle_info = $(this).parents('.bundle').data('info')
+		bundle_info?.qid is room.qid
+	revealable.replaceWith ->
+		actual = $(this).data('actual_answer')
+		if room.answer and !(actual.text() || '').trim()
+			bundle_info = $(this).parents('.bundle').data('info')
+			if bundle_info?.qid is room.qid
+				if room.answer.indexOf('{') is -1
+					actual.text(room.answer).css('font-weight', 'bold')
+				else
+					actual.html(room.answer.replace(/\{/g, '<span class="bold">').replace(/\}/g, '</span>'))
+		actual.addClass('done')
 
 
 
@@ -1335,6 +1381,7 @@ calculate_widths = ->
 	# console.timeEnd('widthify')
 
 rewrite_word = (text) ->
+	return '' unless text
 	unless letter_to_width['x'] > 0
 		calculate_widths()
 

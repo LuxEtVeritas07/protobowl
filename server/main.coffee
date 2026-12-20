@@ -22,21 +22,47 @@ rooms = {}
 {checkAnswer} = require '../shared/checker2'
 
 express = require 'express'
+bodyParser = require 'body-parser'
+cookieParser = require 'cookie-parser'
 
 app = express()
 server = http.Server(app)
+app.engine 'jade', require('pug').__express
 
-app.set 'views', "admin"
+app.set 'views', require('path').resolve(__dirname, 'admin')
 app.set 'view options', layout: false
 app.set 'trust proxy', true
 app.use '/stalkermode', express.static('admin')
 
+# Static assets must be registered before any application routes: Express
+# otherwise places the router ahead of later middleware and the room-name
+# catch-all would swallow /app.js and /protobowl.css.
+path = require 'path'
+static_candidates = []
+static_candidates.push process.env.PROTOBOWL_STATIC if process.env.PROTOBOWL_STATIC
+static_candidates.push path.resolve(__dirname, '../release')
+static_candidates.push path.resolve(__dirname, '../debug')
+static_candidates.push path.resolve(process.cwd(), 'build/release')
+static_candidates.push path.resolve(process.cwd(), 'build/debug')
+static_root = null
+for candidate in static_candidates
+	if candidate and fs.existsSync(path.join(candidate, 'app.html'))
+		static_root = candidate
+		break
+if static_root
+	console.log 'serving static application from', static_root
+	app.use express.static(static_root, {
+		maxAge: 1000 * 60 * 60,
+		setHeaders: (res, file) ->
+			if /\.html$/.test(file)
+				res.setHeader 'Cache-Control', 'no-cache'
+	})
+
 # server = http.Server()
-io = require('socket.io')(server, {
-	'log level': 0,
-	"browser client minification": true,	
-	# 'transports': ['websocket', 'htmlfile', 'xhr-polling']
-})
+io = require('socket.io')(server)
+
+connected_socket = (id) ->
+	io.sockets.sockets?.get(id)
 
 ninjacode = Math.random().toString(36).slice(3)
 
@@ -137,6 +163,10 @@ qanta_log = (action, obj) ->
 	})+'\n', (err, res) -> null)
 
 class SocketQuizRoom extends QuizRoom
+	constructor: (name) ->
+		super(name)
+		@hide_answer = true
+
 	emit: (name, data) ->
 		io.sockets.in(@name).emit name, data
 
@@ -155,14 +185,19 @@ class SocketQuizRoom extends QuizRoom
 			remote.get_by_id @next_id, cb
 		else
 			category = (if @category is 'custom' then @distribution else @category)
-			remote.get_question @type, @difficulty, category, cb
+			remote.get_question @type, @difficulty, category, cb, @filter_options()
 
 		try
 			remote?.log_seen this
 
-	get_parameters: (type, difficulty, callback) -> remote.get_parameters(type, difficulty, callback)
+	get_parameters: (type, difficulty, callback) -> remote.get_parameters(type, difficulty, callback, @filter_options())
 
-	count_questions: (type, difficulty, category, cb) -> remote.count_questions(type, difficulty, category, cb) 
+	count_questions: (type, difficulty, category, cb) -> remote.count_questions(type, difficulty, category, cb, @filter_options()) 
+
+
+	get_packet_difficulties: (type, cb) -> cb remote.get_packet_difficulties(type)
+
+	get_year_bounds: (type, cb) -> remote.get_year_bounds(type, cb)
 
 	journal: (force) -> 
 		unless @name of journal_queue
@@ -346,7 +381,7 @@ class SocketQuizPlayer extends QuizPlayer
 	ip: ->
 		ips = []
 		for sock_id in @sockets
-			sock = io.sockets.connected[sock_id]
+			sock = connected_socket(sock_id)
 			real_ip = sock?.handshake?.address
 			forward_ip = sock?.handshake?.headers?["x-forwarded-for"]
 			addr = (forward_ip || real_ip)
@@ -410,7 +445,7 @@ class SocketQuizPlayer extends QuizPlayer
 		blacklist = ['add_socket', 'emit', 'disconnect']
 		
 		sock.on 'disconnect', =>
-			@sockets = (s for s in @sockets when (s isnt sock.id and io.sockets.connected[s]))
+			@sockets = (s for s in @sockets when (s isnt sock.id and connected_socket(s)))
 			if @sockets.length is 0
 				# @pref 'webrtc', false
 				@prefs.webrtc = false
@@ -482,7 +517,7 @@ class SocketQuizPlayer extends QuizPlayer
 
 	disconnect_all: ->
 		for sock in @sockets
-			io.sockets.connected?[sock].disconnect(true)
+			connected_socket(sock)?.disconnect(true)
 
 	emit: (name, data) ->
 		for sock in @sockets
@@ -733,16 +768,16 @@ io.sockets.on 'connection', (sock) ->
 			try
 				if muwave
 					user.muwave = 100
-				else if sock.transport is 'xhr-polling'
+				else if sock.conn?.transport?.name is 'polling'
 					user.muwave = 1
-				else if sock.transport is 'htmlfile'
+				else if false
 					user.muwave = 2
-				else if sock.transport is 'jsonp-polling'
+				else if false
 					user.muwave = 3
 				else
 					delete user.muwave
 				if user.muwave
-					user._transport = sock.transport
+					user._transport = sock.conn?.transport?.name || 'unknown'
 					user._headers = sock?.handshake?.headers
 				user._ua = sock?.handshake?.headers?['user-agent']
 			catch err
@@ -752,6 +787,10 @@ io.sockets.on 'connection', (sock) ->
 				user.agent = 'Minibit Android'
 
 			sock.join room_name
+			sock.conn?.on 'upgrade', (transport) ->
+				if transport?.name is 'websocket' and user.muwave is 1
+					delete user.muwave
+					sock.emit 'transport_upgrade', {}
 			user.add_socket sock
 
 
@@ -922,8 +961,16 @@ remote.ready ->
 	server.listen port, ->
 		console.log "listening on port", port
 
-app.use express.bodyParser()
-app.use express.cookieParser()
+json_parser = bodyParser.json()
+urlencoded_parser = bodyParser.urlencoded({ extended: true })
+cookie_parser = cookieParser()
+without_socket_io = (middleware) ->
+	(req, res, next) ->
+		return next() if req.url?.slice(0, 11) is '/socket.io/'
+		middleware(req, res, next)
+app.use without_socket_io(json_parser)
+app.use without_socket_io(urlencoded_parser)
+app.use without_socket_io(cookie_parser)
 
 # authorization and redirects
 app.use (req, res, next) ->
@@ -1030,7 +1077,7 @@ app.post '/stalkermode/delete_room/:room', (req, res) ->
 	if rooms?[req.params.room.replace(/~/g, '/')]?.users
 		for id, u of rooms[req.params.room.replace(/~/g, '/')].users
 			for sock in u.sockets
-				io.sockets.connected?[sock].disconnect(true)
+				connected_socket(sock)?.disconnect(true)
 	rooms[req.params.room.replace(/~/g, '/')] = new SocketQuizRoom(req.params.room.replace(/~/g, '/'))
 	res.redirect "/stalkermode/room/#{req.params.room}"
 
@@ -1039,7 +1086,7 @@ app.post '/stalkermode/disco_room/:room', (req, res) ->
 	if rooms?[req.params.room.replace(/~/g, '/')]?.users
 		for id, u of rooms[req.params.room.replace(/~/g, '/')].users
 			for sock in u.sockets
-				io.sockets.connected?[sock].disconnect(true)
+				connected_socket(sock)?.disconnect(true)
 	res.redirect "/stalkermode/room/#{req.params.room}"
 
 app.post '/stalkermode/chlvl/:room/:level', (req, res) ->
@@ -1107,7 +1154,7 @@ app.post '/stalkermode/disco/:room/:user', (req, res) ->
 	# for sock in u.sockets:
 	# 	console.log(io.sockets.to(sock))
 
-	io.sockets.connected?[sock].disconnect(true) for sock in u.sockets
+	connected_socket(sock)?.disconnect(true) for sock in u.sockets
 	res.redirect "/stalkermode/user/#{req.params.room}/#{req.params.user}"
 
 app.get '/stalkermode', (req, res) ->
@@ -1247,6 +1294,15 @@ app.get '/lag', (req, res) ->
 	res.render 'lag.jade', { }
 
 
+app.get '/offline-questions/:index.js', (req, res) ->
+	unless remote.get_offline_chunk
+		return res.sendStatus 404
+	remote.get_offline_chunk req.params.index, (chunk) ->
+		return res.sendStatus(404) unless chunk and chunk.length
+		res.header 'content-type', 'text/javascript'
+		res.header 'Cache-Control', 'public, max-age=86400'
+		res.end 'window.QUESTION_DB = window.QUESTION_DB || {};\nwindow.QUESTION_DB[' + (parseInt(req.params.index, 10) || 0) + '] = ' + JSON.stringify(chunk) + ';\n'
+
 app.get '/check-public', (req, res) ->
 	output = {}
 
@@ -1285,6 +1341,11 @@ app.get '/stalkermode/audacity', (req, res) ->
 app.get '/stalkermode/patriot', (req, res) -> res.render 'dash.jade'
 
 app.get '/stalkermode/ninjacode', (req, res) -> 
+	# The historic development endpoint disclosed the server's privilege
+	# bootstrap code to anyone who could reach the admin route. Keep it
+	# disabled unless explicitly requested for local development.
+	unless process.env.PROTOBOWL_ENABLE_NINJA is '1'
+		return res.sendStatus 404
 	res.header 'Access-Control-Allow-Origin', '*'
 	res.end ninjacode
 
@@ -1304,7 +1365,16 @@ app.get '/401', (req, res) -> res.render 'auth.jade', {}
 
 app.post '/401', (req, res) -> remote.authenticate(req, res)
 
+# Serve the compiled application for room URLs when a build exists.
+if static_root
+	serve_app = (req, res) -> res.sendFile path.join(static_root, 'app.html')
+	app.get '/', serve_app
+	app.get '/:name', serve_app
+	app.get '/:channel/:name', serve_app
+
 app.get '*', (req, res) ->
+	if static_root
+		return res.sendFile path.join(static_root, 'app.html')
 	options = url.parse(req.url)
 	options.host = 'protobowl.com'
 	options.protocol = 'http'
