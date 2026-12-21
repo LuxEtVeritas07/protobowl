@@ -27,10 +27,10 @@ html(lang="en")
 		else
 			link(rel='stylesheet', href='#{static}protobowl.css')
 
-		link(rel="stylesheet", href="//netdna.bootstrapcdn.com/font-awesome/3.1.1/css/font-awesome.css")
+		link(rel="stylesheet", href="#{static}vendor/font-awesome/css/font-awesome.css")
 
 		//if IE 7
-			link(rel='stylesheet', href='//netdna.bootstrapcdn.com/font-awesome/3.1.1/css/font-awesome-ie7.css')
+			link(rel='stylesheet', href='#{static}vendor/font-awesome/css/font-awesome-ie7.css')
 
 	body
 		div.navbar.navbar-top
@@ -421,6 +421,14 @@ html(lang="en")
 											select.padd-on.difficulties(style="width: 60px; border-right: 0")
 											select.input.categories(style="border-left: 0")
 
+									div.expando.year-range
+										div.input-prepend
+											span.add-on(style="width:21px", title="Question years", rel='tooltip')
+												i.icon-calendar
+											input.year-min(type="range", value="2000", min="2000", max="2026", style="width: 90px; border-right: 0")
+											input.input.year-max(type="range", value="2026", min="2000", max="2026", style="width: 90px; border-left: 0")
+										div.year-range-label(style="font-size: 11px; color: #666; margin-top: -2px") 2000–2026
+
 									div.custom-category(style="display:none")
 
 									label.checkbox
@@ -522,18 +530,12 @@ html(lang="en")
 			protobowl_config = !{JSON.stringify(locals)};
 
 
-		script(src="//ajax.googleapis.com/ajax/libs/jquery/1.8.3/jquery.min.js")
-		
-		script
-			if(typeof jQuery == 'undefined') document.write(unescape("%3Cscript%20src%3D%22/jquery.js%22%3E%3C/script%3E"));
+		script(src="#{static}jquery.js")
 		
 		if cache_breaker && !offline
 			script(src="#{static}app.js?#{Date.now()}")
 		else
 			script(src="#{static}app.js")
-
-		if auth && !offline
-			script(src="https://login.persona.org/include.js")
 
 		if development
 			script
@@ -545,13 +547,5 @@ html(lang="en")
 					updater_socket.send('release');
 					createAlert('Compiling', 'COMPILING FOR RELEASE WOOOP.').insertBefore('.buttonbar')
 				});
-
-
-		script(async, src="https://www.googletagmanager.com/gtag/js?id=G-JCZY8PH183")
-		script(type="text/javascript")
-			window.dataLayer = window.dataLayer || [];
-			function gtag(){dataLayer.push(arguments);}
-			gtag('js', new Date());
-			gtag('config', 'G-JCZY8PH183');
 		
 

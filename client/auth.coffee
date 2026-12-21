@@ -112,7 +112,10 @@ switch_socket = ->
 
 
 $("a[href='#signin']").click (e) ->
-	navigator?.id?.request()
+	if navigator?.id?.request
+		navigator.id.request()
+	else
+		createAlert?('Authentication unavailable', 'Mozilla Persona, the legacy login provider used by Protobowl, was shut down.')
 	e.preventDefault()
 
 $("a[href='#logout']").click (e) ->

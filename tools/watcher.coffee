@@ -22,9 +22,11 @@ app = express()
 app.use express.static(path.dirname(__dirname))
 
 server = http.Server(app)
+run_once = '--once' in process.argv
 
-server.listen dev_port, ->
-	console.log 'server is listening on ' + dev_port
+unless run_once
+	server.listen dev_port, ->
+		console.log 'server is listening on ' + dev_port
 
 updater = new ws.server {
 	httpServer: server,
@@ -141,8 +143,15 @@ buildApplication = (force_update = false, target_override = false) ->
 	settings_text = fs.readFileSync('protobowl.json', 'utf8')
 	settings = JSON.parse(settings_text)
 	
+	cli_target = null
+	for arg in process.argv
+		match = arg.match(/^--target=(.+)$/)
+		cli_target = match[1] if match
+
 	if target_override
 		target = target_override
+	else if cli_target
+		target = cli_target
 	else
 		target = settings.target
 	
@@ -599,6 +608,9 @@ buildApplication = (force_update = false, target_override = false) ->
 			scheduledUpdate = null
 			# clean up things
 			console.timeEnd("compile")
+			if run_once
+				console.log "build complete: build/#{target}"
+				process.exit(0)
 
 	console.time("compile")
 	fs.readFile 'client/protobowl.appcache', 'utf8', (err, data) ->
@@ -627,16 +639,16 @@ force_watch = ->
 	console.log 'forcing update'
 	do_update(true)
 
-console.log 'initializing filesystem listeners'
-
-fs.watch "shared", watcher
-fs.watch "client", watcher
-fs.watch "client/less", watcher
-fs.watch "client/lib", watcher
-fs.watch "client/jade", watcher
-fs.watch "protobowl.json", force_watch
-fs.watch "server", watcher
-fs.watch "server/admin", watcher
-fs.watch "protobowl.json", watcher
+unless run_once
+	console.log 'initializing filesystem listeners'
+	fs.watch "shared", watcher
+	fs.watch "client", watcher
+	fs.watch "client/less", watcher
+	fs.watch "client/lib", watcher
+	fs.watch "client/jade", watcher
+	fs.watch "protobowl.json", force_watch
+	fs.watch "server", watcher
+	fs.watch "server/admin", watcher
+	fs.watch "protobowl.json", watcher
 
 do_update()

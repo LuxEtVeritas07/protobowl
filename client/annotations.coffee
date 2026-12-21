@@ -354,7 +354,12 @@ guessAnnotation = ({session, text, user, done, correct, interrupt, early, prompt
 	# line.toggleClass 'typing', !done
 	return line
 
+user_is_ignored = (user) ->
+	ignored = me?.prefs?.ignored_users || []
+	ignored.indexOf(user) isnt -1
+
 chatAnnotation = ({session, text, user, done, time}) ->
+	return if user_is_ignored(user)
 	if !session
 		session = 'auto-'+Math.random().toString(36).slice(3)
 	id = user + '-' + session
@@ -492,6 +497,14 @@ boldAnnotation = ({user, qid, time, answer}) ->
 	line.slideDown()
 
 
+append_verb_text = (line, verb) ->
+	parts = (verb + '').split(/!@([a-z0-9]+)/)
+	for part, index in parts
+		if index % 2 is 1
+			line.append userSpan(part)
+		else if part
+			line.append document.createTextNode(part)
+
 verbAnnotation = ({user, verb, time, notify}) ->
 	# destroy the tooltip
 	setTimeout ->
@@ -511,10 +524,10 @@ verbAnnotation = ({user, verb, time, notify}) ->
 			line.prepend '<i class="icon-user"></i> '
 		
 		line.append userSpan(user).attr('title', formatTime(time))
-		line.append " " + verb.replace /!@([a-z0-9]+)/g, (match, user) ->
-			return userSpan(user).clone().wrap('<div>').parent().html()
+		line.append document.createTextNode(' ')
+		append_verb_text line, verb
 	else
-		line.append verb
+		append_verb_text line, verb
 
 
 	# if /paused the/.test(verb)
@@ -567,10 +580,8 @@ notifyTrolls = ->
 
 notifyLike = ->
 	message = $("<span>").html('<b>Like Protobowl?</b> Consider liking us on <a href="https://www.facebook.com/protobowl">Facebook</a>. ')
-	likebtn = $('<iframe src="https://www.facebook.com/plugins/like.php?href=https%3A%2F%2Fwww.facebook.com%2Fprotobowl&amp;send=false&amp;layout=button_count&amp;width=450&amp;show_faces=false&amp;font&amp;colorscheme=light&amp;action=like&amp;height=21&amp;appId=111694105666039" scrolling="no" frameborder="0" style="border:none; overflow:hidden; width:150px; height:21px;" allowTransparency="true"></iframe>')
-	$('body').append(likebtn.css('vertical-align', 'bottom').hide())
 	setTimeout ->
-		addAnnotation $('<p>').append(message).append(likebtn.show())
+		addAnnotation $('<p>').append(message)
 	, 1000
 
 

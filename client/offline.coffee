@@ -6,6 +6,7 @@
 #= include ./lib/idbstore.js
 
 #= include ../shared/lib/sample.coffee
+#= include ../shared/taxonomy.coffee
 #= include ../shared/lib/removeDiacritics.js
 #= include ../shared/lib/levenshtein.js
 #= include ../shared/lib/porter.js
@@ -41,6 +42,7 @@ Questions = new IDBStore {
 	onStoreReady: ->
 		Questions.ready = true
 		# console.log 'store is ready for bidnezz'
+		prune_incomplete_questions()
 		dispose_retrieval_queue()
 		
 		import_legacy_bookmarks()
@@ -59,6 +61,17 @@ Questions = new IDBStore {
 
 
 
+prune_incomplete_questions = ->
+	return if prune_incomplete_questions.done
+	prune_incomplete_questions.done = true
+	Questions.iterate (item, cursor) ->
+		return unless item
+		cursor.delete() unless item.answer
+	, {
+		writeAccess: true
+		onError: handle_db_error
+	}
+
 fisher_yates = (i) ->
 	return [] if i is 0
 	arr = [0...i]
@@ -70,10 +83,13 @@ fisher_yates = (i) ->
 
 check_import_external = ->
 	Questions.count (unread) ->
-		# console.log 'counted unread questions', unread
-		if unread < 500
+		# Keep a modest rolling offline buffer rather than synchronously writing the
+		# entire corpus into IndexedDB. Chunks are deterministic mixtures, so even a
+		# partial cache is representative; normal play keeps the buffer replenished.
+		if unread < 2500
 			import_external()
-			
+		setTimeout check_import_external, 1000 * 20
+		
 	, { keyRange: Questions.makeKeyRange({upper: 0}), index: 'seen' }
 
 import_external = ->
@@ -99,11 +115,14 @@ import_external = ->
 
 
 import_question = (question) ->
-	Questions.get question.qid, (e) ->
-		return unless typeof e is 'undefined'
-		# console.log 'saving question', question.qid
+	Questions.get question.qid, (existing) ->
+		return if existing?.answer
+		if existing
+			question.seen = existing.seen || question.seen
+			question.bookmarked = existing.bookmarked || question.bookmarked
+			question.inc_random = existing.inc_random || question.inc_random
+			question.add_time = existing.add_time if existing.add_time
 		Questions.put question, (f) ->
-			# console.log 'saved question', f
 			return
 		, handle_db_error
 	, handle_db_error
@@ -120,15 +139,33 @@ load_sample = (url, cb = ->) ->
 	}
 
 import_batch = ->
-	for i in [0..10]
+	any_progress = false
+	for i in [0...75]
+		row_found = false
 		for key, val of QUESTION_DB
-			question = val.shift()
+			question = null
+			if val?.questions and val?.fields
+				row = val.questions.shift()
+				if row
+					question = {}
+					for field, field_index in val.fields
+						question[field] = row[field_index]
+			else if val?.shift
+				question = val.shift()
+
 			continue unless question
+			raw_id = question._id
+			qid = question.qid || question.id || (if raw_id and raw_id.$oid then raw_id.$oid else raw_id)
+			continue unless qid and question.question and question.answer
 			import_question {
-				qid: question._id.$oid,
+				qid,
 				answer: question.answer,
 				category: question.category,
+				subcategory: question.subcategory || '',
+				alternate_subcategory: question.alternate_subcategory || '',
 				difficulty: question.difficulty,
+				packet_difficulty: question.packet_difficulty || question.difficulty,
+				difficulty_number: question.difficulty_number,
 				inc_random: Math.random(),
 				seen: 0,
 				bookmarked: 0,
@@ -137,11 +174,15 @@ import_batch = ->
 				question: question.question,
 				round: question.round,
 				tournament: question.tournament,
-				type: question.type,
+				type: question.type || 'qb',
 				year: question.year
 			}
+			row_found = true
+			any_progress = true
 			break
-	setTimeout import_batch, 1000
+		break unless row_found
+	if any_progress
+		setTimeout import_batch, 50
 
 
 
@@ -150,16 +191,23 @@ $(window).resize ->
 
 update_question_cache = (question)->
 	if typeof question is 'undefined'
+		# The server deliberately redacts live answers. Do not poison the offline
+		# cache with those incomplete rows; the full question can be imported later.
+		return unless room.answer
 		question = {
 			qid: room.qid,
 			question: room.question, 
 			answer: room.answer,
 			category: room.info.category, 
+			subcategory: room.info.subcategory || '',
+			alternate_subcategory: room.info.alternate_subcategory || '',
 			round: room.info.round,
 			tournament: room.info.tournament, 
 			year: room.info.year, 
 			seen: 1,
 			difficulty: room.info.difficulty,
+			packet_difficulty: room.info.packet_difficulty || room.info.difficulty,
+			difficulty_number: room.info.difficulty_number,
 			inc_random: 1 + Math.random(),
 			add_time: Date.now(),
 			bookmarked: 0,
@@ -174,9 +222,14 @@ update_question_cache = (question)->
 		question.inc_random += (1 + Math.random())
 		
 		question.question = room.question
+		question.answer = room.answer if room.answer
 		question.category = room.info.category
+		question.subcategory = room.info.subcategory || question.subcategory || ''
+		question.alternate_subcategory = room.info.alternate_subcategory || question.alternate_subcategory || ''
 		question.round = room.info.round
 		question.difficulty = room.info.difficulty
+		question.packet_difficulty = room.info.packet_difficulty || question.packet_difficulty || question.difficulty
+		question.difficulty_number = room.info.difficulty_number || question.difficulty_number
 
 		Questions.put question, (f) ->
 			# console.log 'updated question', f
@@ -319,7 +372,14 @@ render_search = ->
 			
 		else
 			# console.log item
-			is_match = JSON.stringify(item).match(query) and room.qid isnt item.qid and room.answer isnt item.answer
+			active_answer = strip_answer_directives(room.answer || '')
+			item_answer = strip_answer_directives(item.answer || '')
+			compact_active = compact_answer_text(active_answer)
+			compact_item = compact_answer_text(item_answer)
+			same_answer = compact_active and compact_active is compact_item
+			if active_answer and item_answer and not same_answer
+				same_answer = !!(checkAnswer(active_answer, item.answer, item.question) or checkAnswer(item_answer, room.answer, room.question))
+			is_match = JSON.stringify(item).match(query) and room.qid isnt item.qid and not same_answer
 			if is_match
 				match_count++
 			if $("#bookmarks .qid-#{item.qid}").length
@@ -416,11 +476,12 @@ cache_status = (status) ->
 
 
 cache_update = (cb) ->
+	return unless window.applicationCache?
 	cache_listeners.push cb if cb
 	if cache_frame
 		cache_frame.postMessage 'CacheUpdate', '*'
-	else
-		console.error 'no cache window'
+	else if cache_listeners.length
+		cache_status 'Error'
 
 initialize_cache = ->
 	window.addEventListener "message", (evt) ->
@@ -463,7 +524,7 @@ connect_updater = ->
 
 
 
-if (protobowl_config?.development and protobowl_config?.dev_port || location.hostname == "localhost") and window.WebSocket
+if protobowl_config?.development and window.WebSocket
 	connect_updater()
 
 
@@ -640,7 +701,32 @@ recursive_counts = (attributes, criterion, cb) ->
 						next_slice()
 		next_slice()
 
+count_questions_exact = (type, difficulty, category, cb) ->
+	count = 0
+	min_year = if typeof room isnt 'undefined' then room.year_min else null
+	max_year = if typeof room isnt 'undefined' then room.year_max else null
+	Questions.iterate (item, cursor, tranny) ->
+		return unless item
+		count++ if item.type is type and question_matches(item, difficulty, category, min_year, max_year)
+	, {
+		onEnd: -> cb count
+		onError: -> cb 0
+	}
+
 count_questions = (type, difficulty, category, cb) ->
+	min_year = if typeof room isnt 'undefined' then room.year_min else null
+	max_year = if typeof room isnt 'undefined' then room.year_max else null
+	granular_difficulty = difficulty and difficulty_number_for(difficulty)? and difficulty not in ['MS', 'HS', 'College', 'Open', 'Pop Culture']
+	granular_category = false
+	if typeof category is 'object' and category isnt null
+		granular_category = true
+	else if category and parent_category(category) and canonical_category(parent_category(category)) isnt canonical_category(category)
+		granular_category = true
+
+	if min_year or max_year or granular_difficulty or granular_category
+		count_questions_exact(type, difficulty, category, cb)
+		return
+
 	all_cats = get_categories(type)
 	all_diffs = get_difficulties(type)
 	count_sum = 0
@@ -650,7 +736,8 @@ count_questions = (type, difficulty, category, cb) ->
 	# console.log 'cats', search_cats
 	for cat in all_cats
 		for diff in all_diffs
-			continue if difficulty and diff != difficulty
+			continue if difficulty and diff != broad_difficulty(difficulty) and diff != difficulty
+			continue if difficulty and broad_difficulty(difficulty) isnt diff
 			continue if category and cat not in search_cats
 			
 			safe_count = count_cache[type]?.difficulty[diff]?.category[cat]?.count
@@ -701,30 +788,46 @@ get_question = (type, difficulty, category, cb) ->
 		if !difficulty
 			difficulty = count_cache[type].sampler.next()
 		if !category
-			category = count_cache[type].difficulty[difficulty].sampler.next()
+			category = count_cache[type].difficulty[broad_difficulty(difficulty)]?.sampler.next()
 		if typeof category == 'object'
 			sampler = new AliasMethod(category)
 			category = sampler.next()
-		
-		# console.log 'qyering for', difficulty, category, type
-		Questions.iterate (item, cursor, tranny) ->
-			
-			# return unless item
-			item.seen++
-			item.inc_random += Math.random() + 1
-			Questions.put item
 
-			tranny.abort()
-			cb item, get_difficulties(type), get_categories(type)
+		selected_category = category
+		index_difficulty = broad_difficulty(difficulty)
+		index_category = parent_category(selected_category) || selected_category
+		min_year = if typeof room isnt 'undefined' then room.year_min else null
+		max_year = if typeof room isnt 'undefined' then room.year_max else null
+		finished = false
+		finish = (question) ->
+			return if finished
+			finished = true
+			cb question, get_difficulties(type), get_categories(type)
+		
+		# console.log 'querying for', difficulty, category, type
+		Questions.iterate (item, cursor, tranny) ->
+			return unless item
+			if item.type isnt type or item.difficulty isnt index_difficulty or item.category isnt index_category
+				tranny.abort()
+				finish null
+				return
+
+			if question_matches(item, difficulty, selected_category, min_year, max_year)
+				item.seen++
+				item.inc_random += Math.random() + 1
+				Questions.put item
+				tranny.abort()
+				finish item
 		, {
 			index: 'type_difficulty_category_inc',
 			order: 'ASC',
 			keyRange: Questions.makeKeyRange {
-				lower: [type, difficulty, category, 0]
+				lower: [type, index_difficulty, index_category, 0]
 			}
 			onEnd: ->
-				cb null, get_difficulties(type), get_categories(type)
+				finish null
 			onError: (err) ->
+				finish null
 		}
 
 		# question_bank = offline_questions.sort((a, b) -> a._inc - b._inc)
@@ -743,15 +846,31 @@ get_question = (type, difficulty, category, cb) ->
 			cb null, get_difficulties(type), get_categories(type)
 		, 10
 
-get_difficulties = (type) -> (d for d of count_cache[type]?.difficulty)
+get_difficulties = (type) ->
+	available = {}
+	for d of count_cache[type]?.difficulty
+		available[d] = 1
+	ordered = []
+	for label in difficulty_order
+		ordered.push label if available[label] or difficulty_number_for(label)? or label in ['MS', 'HS', 'College', 'Open', 'Pop Culture']
+	for d of available
+		ordered.push d unless d in ordered
+	ordered
 
 get_categories = (type, difficulty) ->
 	cat_map = {}
-	for d, {category} of count_cache[type]?.difficulty when !difficulty or difficulty is d
+	for d, {category} of count_cache[type]?.difficulty when !difficulty or difficulty is d or broad_difficulty(difficulty) is d
 		# console.log d, a.category
 		for c of category
 			cat_map[c] = 1
-	return (c for c of cat_map)
+	ordered = []
+	for parent, children of category_tree
+		ordered.push parent if cat_map[parent]
+		for child in children
+			ordered.push child
+	for c of cat_map
+		ordered.push c unless c in ordered
+	ordered
 
 get_parameters = (type, difficulty, cb) ->
 	if count_cache == null

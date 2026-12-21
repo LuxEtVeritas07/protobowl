@@ -14,3 +14,8 @@ build/*
 deploy/*
 MANAGING.txt
 .DS_Store
+data/source/
+data/legacy/
+data/rooms/
+question-reports.log
+*.log

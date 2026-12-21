@@ -13,6 +13,7 @@
 #= include ./auth.coffee
 #= include ../shared/player.coffee
 #= include ../shared/room.coffee
+#= include ../shared/taxonomy.coffee
 
 #= include ./webrtc.coffee
 
@@ -130,13 +131,6 @@ disconnect_notice = ->
 			into <b>offline mode</b>. You can continue playing alone with a limited offline set
 			of questions without interruption. However, you might want to try <a href=''>reloading</a>.")
 	addImportant $('<div>').addClass('log disconnect-notice').append(line)
-
-	$.getJSON 'https://api.github.com/gists/4272390?callback=?', ({data, meta}) ->
-		if data?.files?['protobowl-status.html']?.content not in ['Nothing', null]
-			message = $('<div>').addClass 'emergency-message'
-			message.append $('<div>').addClass('alert alert-info').html(data.files['protobowl-status.html'].content)
-			$('.emergency-message').remove()
-			$('#history').before message
 
 	renderUsers() # show transition to offline mode
 	renderTimer() # update the offline badge
@@ -323,7 +317,7 @@ online_startup = ->
 		try
 			valid_attempts++
 
-			insecure_socket = io.connect insecure_url || location.hostname, {
+			insecure_socket = io.connect insecure_url || location.origin, {
 				"connect timeout": connection_timeout,
 				"force new connection": true
 			}
@@ -572,6 +566,7 @@ synchronize = (data) ->
 		
 
 	room[attr] = val for attr, val of data when attr not in blacklist
+	update_answer_display() if 'answer' of data
 
 	if connected()
 		if 'timing' of data or room.__last_rate isnt room.rate

@@ -92,17 +92,35 @@ $('.dist-picker .decrease').live 'mousedown', (e) ->
 
 renderParameters = ->
 	# re-generate the lists, yaaay
-	$('.difficulties option').remove()
-	$('.difficulties')[0].options.add new Option("Any", '')
+	difficulty_select = $('.difficulties').empty()[0]
+	difficulty_select.options.add new Option("Any", '')
+	broad_group = document.createElement('optgroup')
+	broad_group.label = 'Broad'
+	packet_group = document.createElement('optgroup')
+	packet_group.label = 'Packet difficulty'
 	for dif in room.difficulties
-		$('.difficulties')[0].options.add new Option(dif, dif)
+		target = if dif in ['MS', 'HS', 'College', 'Open', 'Pop Culture'] then broad_group else packet_group
+		target.appendChild new Option(dif, dif)
+	difficulty_select.appendChild broad_group
+	difficulty_select.appendChild packet_group
 
-	$('.categories option').remove()
-	$('.categories')[0].options.add new Option('Everything', '')
-	$('.categories')[0].options.add new Option('Custom', 'custom')
-
-	for cat in room.categories
-		$('.categories')[0].options.add new Option(cat, cat)
+	category_select = $('.categories').empty()[0]
+	category_select.options.add new Option('Everything', '')
+	category_select.options.add new Option('Custom', 'custom')
+	used_categories = {}
+	if category_tree?
+		for parent, children of category_tree
+			group = document.createElement('optgroup')
+			group.label = parent
+			if parent in room.categories
+				group.appendChild new Option(parent, parent)
+				used_categories[parent] = true
+			for child in children when child in room.categories
+				group.appendChild new Option(child, child)
+				used_categories[child] = true
+			category_select.appendChild group if group.children.length
+	for cat in room.categories when not used_categories[cat]
+		category_select.options.add new Option(cat, cat)
 		
 	render_categories()
 
@@ -121,6 +139,15 @@ renderUpdate = ->
 
 	$('.categories').val room.category
 	$('.difficulties').val room.difficulty
+	min_year = room.year_min || 0
+	max_year = room.year_max || 0
+	min_bound = +$('.year-min').attr('min') || 2000
+	max_bound = +$('.year-max').attr('max') || 2026
+	shown_min = if min_year then min_year else min_bound
+	shown_max = if max_year then max_year else max_bound
+	$('.year-min').val shown_min
+	$('.year-max').val shown_max
+	$('.year-range-label').text(shown_min + '–' + shown_max)
 	$('.multibuzz').prop 'checked', !room.max_buzz
 	$('.allowskip').prop 'checked', !room.no_skip
 	$('.allowpause').prop 'checked', !room.no_pause
@@ -762,6 +789,39 @@ createStatSheet = (entity, full) ->
 	else
 		return createUserStatSheet(entity, full)
 
+remove_messages_from_user = (user_id) ->
+	$('.chat').each ->
+		author = $(this).find('.author span').first()
+		$(this).remove() if author.data('id') is user_id
+
+createIgnoreControl = (user) ->
+	ignored = me.prefs.ignored_users || []
+	is_ignored = ignored.indexOf(user.id) isnt -1
+	$('<button>')
+		.addClass('btn btn-mini ignore-chat')
+		.attr('data-user', user.id)
+		.text(if is_ignored then 'Unignore chat' else 'Ignore chat')
+
+createPerformanceGraph = (user, width = 120, height = 32) ->
+	values = [0].concat(user.history || [])
+	values.push user.score()
+	return null unless values.length > 2
+
+	min = Math.min.apply Math, values
+	max = Math.max.apply Math, values
+	span = Math.max(1, max - min)
+	step = width / (values.length - 1)
+	points = []
+	for value, index in values
+		ratio = if max is min then 0.5 else (value - min) / span
+		x = (index * step).toFixed(1)
+		y = (height - 2 - ratio * (height - 4)).toFixed(1)
+		points.push x + ',' + y
+
+	$('<div>')
+		.addClass('performance-graph')
+		.html('<svg width="' + width + '" height="' + height + '" viewBox="0 0 ' + width + ' ' + height + '"><polyline fill="none" stroke="#468847" stroke-width="2" points="' + points.join(' ') + '"/></svg>')
+
 createUserStatSheet = (user, full) ->
 	table = $('<div>').addClass('pseudotable')
 	# body = $('<tbody>').appendTo(table)
@@ -790,10 +850,15 @@ createUserStatSheet = (user, full) ->
 
 	row	"Seen", user.seen + mini("Guesses", m.guesses)
 
-	row "Team", user.team if user.team
+	performance_graph = createPerformanceGraph(user)
+	row "Performance", performance_graph if performance_graph
+
+	row "Chat", createIgnoreControl(user) if user.id isnt me.id
+
+	row "Team", $('<span>').text(user.team) if user.team
 	
 	if user.admin_name
-		row "Auth", user.admin_name
+		row "Auth", $('<span>').text(user.admin_name)
 
 	fullrow "ID", user.id.slice(0, 10)
 	
@@ -1130,6 +1195,55 @@ create_report_form = (info) ->
 
 # word_archive = 'a,at,one,this,ideas,method,divided,thirteen,developed,government,mercenaries,observations,phenomenology,counterexample,epistemological'.split(',')
 
+write_answer_content = (element, value, scrambled = false) ->
+	text = (value || '') + ''
+	text = rewrite_word(text) if scrambled
+	element.empty()
+	element.css('font-weight', '')
+	return unless text
+
+	if text.indexOf('{') is -1
+		element.text(text).css('font-weight', 'bold')
+		return
+
+	bold = false
+	buffer = ''
+	flush = ->
+		return unless buffer
+		if bold
+			element.append $('<span>').addClass('bold').text(buffer)
+		else
+			element.append document.createTextNode(buffer)
+		buffer = ''
+
+	for char in text
+		if char is '{'
+			flush()
+			bold = true
+		else if char is '}'
+			flush()
+			bold = false
+		else
+			buffer += char
+	flush()
+
+update_answer_display = ->
+	return unless room?.answer
+	active = $('.bundle.active').first()
+	return unless active.length
+	info = active.data('info') || {}
+	return unless info.qid is room.qid
+	info.answer = room.answer
+	active.data 'info', info
+	write_answer_content active.data('answer_element'), room.answer if active.data('answer_element')
+	write_answer_content active.data('padding_answer'), room.answer, true if active.data('padding_answer')
+	unless active.data('answer_cache_requested')
+		active.data 'answer_cache_requested', true
+		if typeof initialize_offline is 'function'
+			initialize_offline ->
+				find_question room.qid, (question) ->
+					update_question_cache(question) if typeof update_question_cache is 'function'
+
 create_bundle = (info) ->
 	bundle = $('<div>').addClass('bundle')
 		.addClass("qid-#{info.qid}")
@@ -1194,8 +1308,11 @@ create_bundle = (info) ->
 	else if info.tournament
 		field info.tournament
 	
-	field info.difficulty
-	field info.category
+	field info.packet_difficulty || info.difficulty
+	specific_category = info.subcategory || info.category
+	if info.alternate_subcategory and (!specific_category or specific_category is info.category or /^(Other|Misc)/.test(specific_category))
+		specific_category = info.alternate_subcategory
+	field specific_category
 
 	if info.group
 		field(info.group).css('font-weight', 'bold')
@@ -1213,20 +1330,12 @@ create_bundle = (info) ->
 	
 	answer = $('<li>').addClass('pull-right answer')
 	pad_answer = $('<li>').addClass('pull-right answer')
-	padding_text = rewrite_word(info.answer)
-
-	# text = info.answer.replace /[a-z]+/gi, (e) ->
-	# 	next = word_archive[e.length - 1]
-	# 	word_archive[e.length - 1] = e if Math.random() > 0.5
-	# 	return next || e
-	if (info.answer + '').indexOf('{') == -1
-		answer.text(info.answer).css('font-weight', 'bold')
-		pad_answer.text(padding_text).css('font-weight', 'bold')
-	else
-		answer.html(info.answer.replace(/\{/g, '<span class="bold">').replace(/\}/g, '</span>'))
-		pad_answer.html(padding_text.replace(/\{/g, '<span class="bold">').replace(/\}/g, '</span>'))
+	write_answer_content answer, info.answer
+	write_answer_content pad_answer, info.answer, true
 
 	pad_answer.data('actual_answer', answer)
+	bundle.data 'answer_element', answer
+	bundle.data 'padding_answer', pad_answer
 	
 	breadcrumb.append pad_answer
 	readout = $('<div>').addClass('readout')

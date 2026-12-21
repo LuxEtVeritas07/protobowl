@@ -359,7 +359,7 @@ $('.chat_form').submit (e) ->
 	e.preventDefault()
 	
 	time_delta = new Date - $('.chat_input').data('begin_time')
-	if gtag
+	if window.gtag
 		gtag('event', 'Response Latency', {
 			'event_category': 'Chat',
 			'event_action': 'Posted Message',
@@ -495,6 +495,24 @@ $('.categories').change ->
 	me.set_category $('.categories').val()
 
 $('.difficulties').change -> me.set_difficulty $('.difficulties').val()
+
+$('.year-min, .year-max').change ->
+	min_bound = +$('.year-min').attr('min') || 2000
+	max_bound = +$('.year-max').attr('max') || 2026
+	min_year = +$('.year-min').val()
+	max_year = +$('.year-max').val()
+	if min_year > max_year
+		if $(this).hasClass('year-min')
+			max_year = min_year
+			$('.year-max').val max_year
+		else
+			min_year = max_year
+			$('.year-min').val min_year
+	$('.year-range-label').text(min_year + '–' + max_year)
+	me.set_year_range {
+		min: if min_year <= min_bound then 0 else min_year
+		max: if max_year >= max_bound then 0 else max_year
+	}
 
 # Why should I clutter my mind with general information 
 # when I have men around me who can supply any knowledge I need?
@@ -672,6 +690,22 @@ $('.timer-widget').click ->
 	renderUpdate()
 	me.pref 'timer_hide', me.prefs.timer_hide
 	
+
+$('.ignore-chat').live 'click', (e) ->
+	e.preventDefault()
+	e.stopPropagation()
+	user_id = $(this).attr('data-user')
+	return unless user_id
+	current = (me.prefs?.ignored_users || []).slice(0)
+	if current.indexOf(user_id) is -1
+		current.push user_id
+		is_ignored = true
+	else
+		current = (id for id in current when id isnt user_id)
+		is_ignored = false
+	me.pref 'ignored_users', current
+	remove_messages_from_user user_id
+	$(this).text(if is_ignored then 'Unignore chat' else 'Ignore chat')
 
 $(".leaderboard tbody tr").live 'click', (e) ->
 	if $(this).is(".ellipsis")
