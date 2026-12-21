@@ -151,11 +151,17 @@ function readQuestionFile(file) {
 	});
 }
 
+function dataDir() {
+	return process.env.PROTOBOWL_DATA_DIR || path.join(process.cwd(), 'data');
+}
+
 function dataFileCandidates() {
 	var configured = process.env.PROTOBOWL_QUESTIONS;
 	var candidates = configured ? [configured] : [];
+	var defaultDataDir = path.join(process.cwd(), 'data');
 	['questions.jsonl.gz', 'questions.jsonl', 'questions.json', 'questions.starter.jsonl'].forEach(function(name) {
-		candidates.push(path.join(process.cwd(), 'data', name));
+		candidates.push(path.join(dataDir(), name));
+		if (dataDir() !== defaultDataDir) candidates.push(path.join(defaultDataDir, name));
 	});
 	return candidates;
 }
@@ -169,7 +175,7 @@ function selectDataFile() {
 }
 
 function correctionsFile() {
-	return path.join(process.cwd(), 'data', 'corrections.jsonl');
+	return path.join(dataDir(), 'corrections.jsonl');
 }
 
 function dedupeHash(q) {
@@ -197,7 +203,7 @@ function rowToQuestion(row) {
 }
 
 function sqliteFile() {
-	return path.join(process.cwd(), 'data', 'questions.sqlite');
+	return path.join(dataDir(), 'questions.sqlite');
 }
 
 function prepare(sql) {
@@ -281,7 +287,7 @@ function rebuildSqlite(file, rows) {
 			);
 		}
 		var stat = fs.statSync(file);
-		setMetaValue('source_signature', [file, stat.size, Math.floor(stat.mtimeMs)].join(':'));
+		setMetaValue('source_signature', [file, stat.size, Math.floor(stat.mtimeMs / 1000)].join(':'));
 		db.exec('COMMIT');
 	} catch (err) {
 		try { db.exec('ROLLBACK'); } catch (rollbackErr) {}
@@ -290,11 +296,11 @@ function rebuildSqlite(file, rows) {
 }
 
 function initializeSqlite(file) {
-	fs.mkdirSync(path.join(process.cwd(), 'data'), { recursive: true });
+	fs.mkdirSync(dataDir(), { recursive: true });
 	db = new sqliteModule.DatabaseSync(sqliteFile());
 	createSchema();
 	var stat = fs.statSync(file);
-	var signature = [file, stat.size, Math.floor(stat.mtimeMs)].join(':');
+	var signature = [file, stat.size, Math.floor(stat.mtimeMs / 1000)].join(':');
 	var count = prepare('SELECT COUNT(*) AS count FROM questions').get().count;
 	if (metaValue('source_signature') !== signature || !count) {
 		rebuildSqlite(file, readQuestionFile(file));
@@ -655,7 +661,7 @@ function sanitizeChanges(changes) {
 
 function saveCorrection(qid, allowed) {
 	try {
-		fs.mkdirSync(path.join(process.cwd(), 'data'), { recursive: true });
+		fs.mkdirSync(dataDir(), { recursive: true });
 		fs.appendFileSync(correctionsFile(), JSON.stringify({
 			type: 'update', qid: qid, changes: allowed, date: new Date().toISOString()
 		}) + '\n');

@@ -5,7 +5,8 @@ crypto = require 'crypto'
 
 cleanText = (value) -> String(value or '').replace(/\s+/g, ' ').trim()
 
-room_dir = path.join process.cwd(), 'data', 'rooms'
+data_dir = process.env.PROTOBOWL_DATA_DIR or path.join process.cwd(), 'data'
+room_dir = path.join data_dir, 'rooms'
 
 ensure_room_dir = ->
 	try
@@ -60,7 +61,7 @@ listArchived = (cb) ->
 		return cb([]) if err
 		cb((decodeURIComponent(file.replace(/\.json$/, '')) for file in files when /\.json$/.test(file)).sort())
 
-account_file = path.join process.cwd(), 'data', 'accounts.json'
+account_file = path.join data_dir, 'accounts.json'
 account_cache = null
 
 load_accounts = ->
@@ -127,13 +128,13 @@ check_moderator_pw = (player, password, cb) ->
 handle_report = (data) ->
 	ensure_room_dir()
 	line = JSON.stringify({ date: new Date().toISOString(), report: data }) + '\n'
-	fs.appendFile path.join(process.cwd(), 'data', 'reports.jsonl'), line, -> null
+	fs.appendFile path.join(data_dir, 'reports.jsonl'), line, -> null
 
 count_unfixed = (cb) -> cb 0
 
 cookie_secret = ->
 	return process.env.PROTOBOWL_COOKIE_SECRET if process.env.PROTOBOWL_COOKIE_SECRET
-	secret_file = path.join process.cwd(), 'data', 'cookie-secret'
+	secret_file = path.join data_dir, 'cookie-secret'
 	try
 		return fs.readFileSync(secret_file, 'utf8').trim()
 	catch err
@@ -163,7 +164,7 @@ parse_cookie = (string) ->
 	return null
 
 
-leaderboard_file = path.join process.cwd(), 'data', 'leaderboard.json'
+leaderboard_file = path.join data_dir, 'leaderboard.json'
 
 read_leaderboard = ->
 	try
@@ -173,7 +174,7 @@ read_leaderboard = ->
 
 write_leaderboard = (data) ->
 	try
-		fs.mkdirSync path.join(process.cwd(), 'data'), { recursive: true }
+		fs.mkdirSync data_dir, { recursive: true }
 		tmp = leaderboard_file + '.tmp-' + process.pid + '-' + Date.now()
 		fs.writeFileSync tmp, JSON.stringify(data)
 		fs.renameSync tmp, leaderboard_file

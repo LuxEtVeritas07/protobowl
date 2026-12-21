@@ -24,3 +24,5 @@ data/corrections.jsonl
 data/leaderboard.json
 data/questions.jsonl
 data/questions.sqlite*
+
+data/reports.jsonl

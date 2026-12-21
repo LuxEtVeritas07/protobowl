@@ -150,6 +150,7 @@ buildApplication = (force_update = false, target_override = false) ->
 
 	console.log "Compiling for `#{target}` @ #{compile_date}"
 
+	fs.mkdirSync "build/#{target}", { recursive: true }
 
 	compileServer = ->
 		recursive_build 'server', 'build/server', ->

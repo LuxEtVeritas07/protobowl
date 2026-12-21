@@ -4,26 +4,52 @@ A self-hostable real-time multiplayer quizbowl reader. This fork keeps the class
 
 ## Quick start
 
-Requirements:
+The easiest self-hosted deployment is one command:
 
-- Node.js 22.5 or newer (Node.js 24 recommended; earlier versions use a slower in-memory fallback)
-- Python 3.9 or newer
-- `pdftotext` (from Poppler) if importing PDF packets
+```bash
+./deploy.sh
+```
+
+The script installs dependencies (including build tools), performs a first build automatically, and starts Protobowl at `http://localhost:5566/`. Node.js 24 is recommended; Node.js 22.5 or newer is required for the indexed low-memory question store. On subsequent runs, startup skips the build when the source has not changed.
+
+To change the port:
+
+```bash
+PORT=8080 ./deploy.sh
+```
+
+Python 3.9+ and Poppler's `pdftotext` are only needed when importing additional packets, not for normal deployment.
+
+The server serves the frontend, static assets, question API, and Socket.IO endpoint from one process. No separate static server, MongoDB server, external account provider, or external Protobowl host is required.
+
+## Docker deployment
+
+With Docker and Docker Compose installed:
+
+```bash
+docker compose up -d --build
+```
+
+Open `http://localhost:5566/`. Runtime state (accounts, rooms, reports, leaderboard, corrections, cookie secret, and the generated SQLite index) is stored in the compose-managed `protobowl-data` volume at `/runtime`. The bundled question corpus is baked into the image separately, so updating or recreating the volume never hides question data.
+
+Set optional keys in the shell or a `.env` file before startup:
+
+```bash
+PROTOBOWL_ADMIN_KEY=change-me-long-random-key PROTOBOWL_MODERATOR_KEY=another-long-random-key docker compose up -d --build
+```
+
+For public internet hosting, place the container behind a normal HTTPS reverse proxy such as Caddy or nginx and forward both HTTP and WebSocket traffic. No application-specific proxy configuration is required beyond standard WebSocket upgrade headers.
+
+## Manual deployment
+
+If you prefer explicit commands:
 
 ```bash
 npm install
-cd tools && npm install && cd ..
-npm run build
 npm start
 ```
 
-Open `http://localhost:5566/`. Set `PORT` to change the port:
-
-```bash
-PORT=8080 npm start
-```
-
-The server serves the frontend, static assets, question API, and Socket.IO endpoint from one process. No separate static server, MongoDB server, external account provider, or external Protobowl host is required.
+`npm install` automatically installs the compiler dependencies in `tools/`; `npm start` automatically builds when `build/` is absent or outdated. Use `npm run build` when you want to force a rebuild.
 
 ## Question data
 
@@ -31,7 +57,7 @@ A normalized database is included at `data/questions.jsonl.gz`. It contains **43
 
 At startup the server builds `data/questions.sqlite` (about 53 MB) and queries that index rather than loading the whole corpus into memory. The generated SQLite file is not committed; delete it if you want to force a rebuild. On Node.js 24, a freshly started server is roughly 80–100 MB RSS rather than several hundred megabytes for the former in-memory architecture.
 
-The runtime uses current Express 4 and Socket.IO 4 branches rather than the abandoned Express 3/Socket.IO 2 stack. Production dependencies audit cleanly at the time of this release; run `npm audit --omit=dev` after upgrading dependencies or deploying a public instance.
+`PROTOBOWL_DATA_DIR` can override the runtime-data directory when desired. The runtime uses current Express 4 and Socket.IO 4 branches rather than the abandoned Express 3/Socket.IO 2 stack. Production dependencies audit cleanly at the time of this release; run `npm audit --omit=dev` after upgrading dependencies or deploying a public instance.
 
 ### Importing more questions
 
