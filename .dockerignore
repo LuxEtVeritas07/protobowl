@@ -1,0 +1,11 @@
+.git
+node_modules
+tools/node_modules
+build
+data/rooms
+data/accounts.json
+data/cookie-secret
+data/corrections.jsonl
+data/leaderboard.json
+data/questions.sqlite*
+*.log

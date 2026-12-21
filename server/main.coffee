@@ -1,16 +1,17 @@
 try 
 	remote = require './remote'
 catch err
-	console.log err
 	remote = require './local'
 
 remote.initialize_remote()
 
 fs = require 'fs'
 http = require 'http'
+
 https = require 'https'
 querystring = require 'querystring'
 url = require 'url'
+path = require 'path'
 os = require 'os'
 util = require 'util'
 crypto = require 'crypto'
@@ -19,24 +20,50 @@ namer = require '../shared/names'
 rooms = {}
 {QuizRoom} = require '../shared/room'
 {QuizPlayer} = require '../shared/player'
-{checkAnswer} = require '../shared/checker2'
+{checkAnswer} = require '../shared/checker3'
 
 express = require 'express'
+compression = require 'compression'
 
 app = express()
 server = http.Server(app)
 
-app.set 'views', "admin"
-app.set 'view options', layout: false
+app.engine 'jade', (file, options, callback) -> require('pug').__express(file, options, callback)
+app.set 'views', path.join(__dirname, 'admin')
+app.set 'view engine', 'jade'
 app.set 'trust proxy', true
-app.use '/stalkermode', express.static('admin')
+
+settings = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'protobowl.json'), 'utf8'))
+static_root = path.join process.cwd(), 'build', settings.target or 'debug'
+app.use compression()
+
+app.use (req, res, next) ->
+	if req.path in ['/app.js', '/cache.js', '/offline.js', '/offline.appcache']
+		res.sendFile path.join(static_root, req.path.slice(1)), { maxAge: 0 }
+	else
+		next()
+
+app.use express.static static_root, { maxAge: 1000 * 60 * 60 * 24 }
+
+admin_key = process.env.PROTOBOWL_ADMIN_KEY or ''
+admin_authorized = (req) ->
+	return false unless admin_key
+	req.query?.key is admin_key or req.headers?['x-protobowl-admin-key'] is admin_key
+
+app.use '/stalkermode', (req, res, next) ->
+	if admin_authorized(req)
+		next()
+	else
+		res.statusCode = 403
+		res.end 'Admin access requires PROTOBOWL_ADMIN_KEY.'
+app.use '/stalkermode', express.static(path.join(__dirname, 'admin'))
 
 # server = http.Server()
 io = require('socket.io')(server, {
-	'log level': 0,
-	"browser client minification": true,	
-	# 'transports': ['websocket', 'htmlfile', 'xhr-polling']
+	serveClient: false
 })
+
+socket_by_id = (id) -> io.sockets.sockets.get(id)
 
 ninjacode = Math.random().toString(36).slice(3)
 
@@ -123,7 +150,15 @@ public_room_parameters = {
 	trash: ['HS', 'Trash'],
 	art: ['HS', 'Fine Arts'],
 	philosophy: ['HS', 'Philosophy'],
-	college: ['College', '']
+	college: ['College', ''],
+	scibowl: ['HS', 'Science'],
+	novice: { difficulty: 'HS', category: '', packet_difficulty: 'Novice' },
+	regular: { difficulty: 'HS', category: '', packet_difficulty: 'Regular' },
+	hard: { difficulty: 'HS', category: '', packet_difficulty: 'Hard' },
+	nationals: { difficulty: 'HS', category: '', packet_difficulty: 'Nationals' },
+	collegenovice: { difficulty: 'College', category: '', packet_difficulty: 'Novice' },
+	collegeregular: { difficulty: 'College', category: '', packet_difficulty: 'Regular' },
+	collegenationals: { difficulty: 'College', category: '', packet_difficulty: 'Nationals' }
 }
 
 public_room_list = Object.keys(public_room_parameters)
@@ -155,14 +190,14 @@ class SocketQuizRoom extends QuizRoom
 			remote.get_by_id @next_id, cb
 		else
 			category = (if @category is 'custom' then @distribution else @category)
-			remote.get_question @type, @difficulty, category, cb
+			remote.get_question @type, @difficulty, category, cb, @question_filters()
 
 		try
 			remote?.log_seen this
 
 	get_parameters: (type, difficulty, callback) -> remote.get_parameters(type, difficulty, callback)
 
-	count_questions: (type, difficulty, category, cb) -> remote.count_questions(type, difficulty, category, cb) 
+	count_questions: (type, difficulty, category, cb) -> remote.count_questions(type, difficulty, category, cb, @question_filters()) 
 
 	journal: (force) -> 
 		unless @name of journal_queue
@@ -197,7 +232,15 @@ class SocketQuizRoom extends QuizRoom
 			}
 			try
 				remote?.log_buzz?(this, ruling)
-			
+			if ruling is true or ruling is false
+				remote?.record_score? {
+					key: @users[@attempt.user]?._leaderboard_key,
+					name: @users[@attempt.user]?.name,
+					correct: ruling,
+					interrupt: @attempt.interrupt,
+					early: @attempt.early,
+					room: @name
+				}
 
 		super(session)
 
@@ -255,21 +298,18 @@ class SocketQuizPlayer extends QuizPlayer
 		log 'report_question', data
 
 	tag_question: (data) ->
-		mongoose = require 'mongoose'
-		remote.Question.findById mongoose.Types.ObjectId(data.id), (err, doc) ->
-			return if err
-			doc.tags = data.tags
-			doc.save()
+		return unless data?.id and remote.update_question
+		tags = if Array.isArray(data.tags) then data.tags.slice(0, 12) else []
+		remote.update_question data.id, { tags }, (doc) =>
+			@emit 'tags', { user: @id, qid: data.id, time: @room.serverTime(), tags } if doc
 
 	change_bold: (data) ->
-		mongoose = require 'mongoose'
-		remote.Question.findById mongoose.Types.ObjectId(data.id), (err, doc) =>
-			return if err
+		return unless data?.id and data.answer and remote.update_question and remote.get_by_id
+		remote.get_by_id data.id, (doc) =>
+			return unless doc
 			if data.answer.replace(/[^a-z]/ig, '') is doc.answer.replace(/[^a-z]/ig, '')
-				doc.answer = data.answer
-				doc.fixed = 1
-				doc.save()
-				@emit 'bold', { user: @id, qid: data.id, time: @room.serverTime(), answer: doc.answer }
+				remote.update_question data.id, { answer: data.answer, fixed: 1 }, (updated) =>
+					@emit 'bold', { user: @id, qid: data.id, time: @room.serverTime(), answer: data.answer } if updated
 
 
 	report_answer: (data) ->
@@ -278,23 +318,22 @@ class SocketQuizPlayer extends QuizPlayer
 		data.user = @id + '-' + @name
 		log 'report_answer', data
 
-		mongoose = require 'mongoose'
-		remote.Question.findById mongoose.Types.ObjectId(data.qid), (err, doc) ->
-			if !err and doc and doc.fixed isnt 1
-				doc.fixed = -1
-				doc.save()
+		if remote.update_question
+			remote.update_question data.qid, { fixed: -1 }
 	
 	modlog: (event, details) ->
-		# console.log 'mod log', event, details
-		entry = new remote.ModLog {
-			event
-			details
-			room: @room.name
-			uid: @id
-			name: @name
+		entry = {
+			event,
+			details,
+			room: @room.name,
+			uid: @id,
+			name: @name,
 			date: new Date
 		}
-		entry.save()
+		if remote.ModLog
+			new remote.ModLog(entry).save()
+		else
+			log 'moderation', entry
 
 	check_public: (_, fn) ->
 		output = {}
@@ -346,7 +385,7 @@ class SocketQuizPlayer extends QuizPlayer
 	ip: ->
 		ips = []
 		for sock_id in @sockets
-			sock = io.sockets.connected[sock_id]
+			sock = socket_by_id(sock_id)
 			real_ip = sock?.handshake?.address
 			forward_ip = sock?.handshake?.headers?["x-forwarded-for"]
 			addr = (forward_ip || real_ip)
@@ -362,41 +401,27 @@ class SocketQuizPlayer extends QuizPlayer
 
 
 	link: (assertion) ->
-		req = https.request host: "verifier.login.persona.org", path: "/verify", method: "POST", (res) =>
-			body = ''
-			res.on 'data', (chunk) -> body += chunk
-			res.on 'end', =>
-				try
-					response = JSON.parse(body)
-					# console.log response
-					response.cookie = remote.secure_cookie {email: response.email, time: Date.now()}
-					response.exists = (sha1(response.email) of @room.users)
-					@emit 'verify', response
-					# @room.merge_user @id, sha1(response.email)
-					# if response?.status is 'okay'
-		
-		audience_whitelist = ["http://protobowl.com/", "http://pb.nfshost.com/"]
-		
-		if app.settings.env is 'development'
-			audience_whitelist.push "http://localhost:5555/"
+		# Mozilla Persona is long-dead. Self-hosted instances may provide a
+		# remote.verify_account implementation; without one, logins are rejected
+		# rather than silently trusting arbitrary email addresses.
+		unless remote.verify_account
+			@emit 'verify', { status: 'failure', reason: 'authentication is not configured on this server' }
+			return
+		email = String(assertion?.email or '').trim().toLowerCase()
+		password = String(assertion?.password or '')
+		remote.verify_account email, password, (ok, reason) =>
+			unless ok
+				@emit 'verify', { status: 'failure', reason: reason or 'invalid email or password' }
+				return
+			response = {
+				status: 'okay',
+				email,
+				cookie: remote.secure_cookie {email, time: Date.now()},
+				exists: (sha1(email) of @room.users)
+			}
+			@emit 'verify', response
 
-		if assertion.audience and assertion.audience in audience_whitelist
-			audience = assertion.audience
-			assertion = assertion.assertion
-		else
-			audience = "http://protobowl.com/"
-
-		console.log 'verifying assertion', assertion, audience
-
-
-		data = querystring.stringify assertion: assertion, audience: audience
-		req.setHeader 'Content-Type', 'application/x-www-form-urlencoded'
-		req.setHeader 'Content-Length', data.length
-		req.write data
-		req.end()
-
-
-	update: -> io.sockets.emit 'force_application_update', Date.now()
+	_update: -> io.sockets.emit 'force_application_update', Date.now()
 
 	add_socket: (sock) ->
 		add_start = Date.now()
@@ -410,7 +435,7 @@ class SocketQuizPlayer extends QuizPlayer
 		blacklist = ['add_socket', 'emit', 'disconnect']
 		
 		sock.on 'disconnect', =>
-			@sockets = (s for s in @sockets when (s isnt sock.id and io.sockets.connected[s]))
+			@sockets = (s for s in @sockets when (s isnt sock.id and io.sockets.sockets.has(s)))
 			if @sockets.length is 0
 				# @pref 'webrtc', false
 				@prefs.webrtc = false
@@ -477,12 +502,12 @@ class SocketQuizPlayer extends QuizPlayer
 		user_count_log 'connected ' + @id + '-' + @name + " (#{ip})", @room.name
 		track_time add_start, "QuizPlayer::add_socket for #{@room.name}/#{@id}"
 	
-	stahp: (auth) ->
-		process.exit(0) if @id[0] is '_' or auth is ninjacode
+	_stahp: (auth) ->
+		process.exit(0) if false
 
 	disconnect_all: ->
 		for sock in @sockets
-			io.sockets.connected?[sock].disconnect(true)
+			socket_by_id(sock)?.disconnect(true)
 
 	emit: (name, data) ->
 		for sock in @sockets
@@ -631,7 +656,7 @@ io.sockets.on 'connection', (sock) ->
 			return
 
 		protoauth = remote.parse_cookie(auth)
-		if auth is ninjacode
+		if false
 			is_ninja = true
 		else if protoauth
 			publicID = sha1(protoauth.email)
@@ -681,7 +706,14 @@ io.sockets.on 'connection', (sock) ->
 				room.semi = true
 
 			if room.name in public_room_list
-				[room.difficulty, room.category] = public_room_parameters[room.name]
+				room_parameters = public_room_parameters[room.name]
+				if Array.isArray(room_parameters)
+					[room.difficulty, room.category] = room_parameters
+				else
+					room.difficulty = room_parameters.difficulty or ''
+					room.category = room_parameters.category or ''
+					room.packet_difficulty = room_parameters.packet_difficulty or ''
+					room.subcategory = room_parameters.subcategory or ''
 				room.escalate = room.acl.moderator
 				room.max_buzz = 1
 				room.no_pause = true
@@ -690,10 +722,7 @@ io.sockets.on 'connection', (sock) ->
 				room.dystopia = 1
 
 			if is_ninja
-				publicID = "__secret_ninja_#{Math.random().toFixed(4).slice(2)}" 
-				if custom_id
-					publicID = (custom_id + "0000000000000000000000000000000000000000").slice(0, 40)
-					is_ninja = false
+				publicID = "__secret_ninja_#{Math.random().toFixed(4).slice(2)}"
 
 			# get the user's identity
 			existing_user = (publicID of room.users)
@@ -715,6 +744,10 @@ io.sockets.on 'connection', (sock) ->
 						user.lock = (Math.random() > 0.5)
 
 			user = room.users[publicID]
+			if protoauth
+				user._leaderboard_key = sha1('leaderboard-auth:' + protoauth.email)
+			else if cookie
+				user._leaderboard_key = sha1('leaderboard-cookie:' + cookie)
 
 			user.name = 'secret ninja' if is_ninja
 			if user.auth is true and !protoauth
@@ -922,8 +955,8 @@ remote.ready ->
 	server.listen port, ->
 		console.log "listening on port", port
 
-app.use express.bodyParser()
-app.use express.cookieParser()
+app.use express.urlencoded({ extended: true, limit: '100kb' })
+app.use express.json({ limit: '100kb' })
 
 # authorization and redirects
 app.use (req, res, next) ->
@@ -1030,7 +1063,7 @@ app.post '/stalkermode/delete_room/:room', (req, res) ->
 	if rooms?[req.params.room.replace(/~/g, '/')]?.users
 		for id, u of rooms[req.params.room.replace(/~/g, '/')].users
 			for sock in u.sockets
-				io.sockets.connected?[sock].disconnect(true)
+				socket_by_id(sock)?.disconnect(true)
 	rooms[req.params.room.replace(/~/g, '/')] = new SocketQuizRoom(req.params.room.replace(/~/g, '/'))
 	res.redirect "/stalkermode/room/#{req.params.room}"
 
@@ -1039,7 +1072,7 @@ app.post '/stalkermode/disco_room/:room', (req, res) ->
 	if rooms?[req.params.room.replace(/~/g, '/')]?.users
 		for id, u of rooms[req.params.room.replace(/~/g, '/')].users
 			for sock in u.sockets
-				io.sockets.connected?[sock].disconnect(true)
+				socket_by_id(sock)?.disconnect(true)
 	res.redirect "/stalkermode/room/#{req.params.room}"
 
 app.post '/stalkermode/chlvl/:room/:level', (req, res) ->
@@ -1107,7 +1140,7 @@ app.post '/stalkermode/disco/:room/:user', (req, res) ->
 	# for sock in u.sockets:
 	# 	console.log(io.sockets.to(sock))
 
-	io.sockets.connected?[sock].disconnect(true) for sock in u.sockets
+	socket_by_id(sock)?.disconnect(true) for sock in u.sockets
 	res.redirect "/stalkermode/user/#{req.params.room}/#{req.params.user}"
 
 app.get '/stalkermode', (req, res) ->
@@ -1146,19 +1179,19 @@ app.get '/stalkermode', (req, res) ->
 	}
 
 app.post '/stalkermode/reports/remove_report/:id', (req, res) ->
-	mongoose = require 'mongoose'
+	return res.status(501).end 'Legacy MongoDB administration is not available on the local datastore'
 	remote.Report.remove {_id: mongoose.Types.ObjectId(req.params.id)}, (err, docs) ->
 		res.end 'REMOVED IT' + req.params.id
 
 
 app.post '/stalkermode/reports/remove_question/:id', (req, res) ->
-	mongoose = require 'mongoose'
+	return res.status(501).end 'Legacy MongoDB administration is not available on the local datastore'
 	remote.Question.remove {_id: mongoose.Types.ObjectId(req.params.id)}, (err, docs) ->
 		res.end 'REMOVED IT' + req.params.id
 
 
 app.post '/stalkermode/reports/change_question/:id', (req, res) ->
-	mongoose = require 'mongoose'
+	return res.status(501).end 'Legacy MongoDB administration is not available on the local datastore'
 	blacklist = ['inc_random', 'seen']
 	remote.Question.findById mongoose.Types.ObjectId(req.params.id), (err, doc) ->
 		if !doc
@@ -1179,7 +1212,7 @@ app.post '/stalkermode/reports/change_question/:id', (req, res) ->
 			res.end('gots it')
 
 app.post '/stalkermode/reports/simple_change/:id', (req, res) ->
-	mongoose = require 'mongoose'
+	return res.status(501).end 'Legacy MongoDB administration is not available on the local datastore'
 	blacklist = ['inc_random', 'seen', 'category', 'difficulty']
 	remote.Question.findById mongoose.Types.ObjectId(req.params.id), (err, doc) ->
 		for key, val of req.body when key not in blacklist
@@ -1188,12 +1221,12 @@ app.post '/stalkermode/reports/simple_change/:id', (req, res) ->
 		res.end('gots it')
 
 app.post '/stalkermode/reports/set_bold', (req, res) ->
-	mongoose = require 'mongoose'
+	return res.status(501).end 'Legacy MongoDB administration is not available on the local datastore'
 	remote.Question.update { answer: req.body.old }, { $set: { answer: req.body.answer, fixed: req.body.fixed || 1 }}, {multi: true}, (err) ->
 		res.end('merp')
 
 app.post '/stalkermode/reports/report_question/:id', (req, res) ->
-	mongoose = require 'mongoose'
+	return res.status(501).end 'Legacy MongoDB administration is not available on the local datastore'
 	remote.Question.findById mongoose.Types.ObjectId(req.params.id), (err, doc) ->
 		remote.handle_report {
 			type: doc.type,
@@ -1247,6 +1280,13 @@ app.get '/lag', (req, res) ->
 	res.render 'lag.jade', { }
 
 
+app.get '/leaderboard.json', (req, res) ->
+	res.setHeader 'Cache-Control', 'no-cache'
+	if remote.leaderboard
+		remote.leaderboard (rows) -> res.json rows
+	else
+		res.json []
+
 app.get '/check-public', (req, res) ->
 	output = {}
 
@@ -1284,11 +1324,6 @@ app.get '/stalkermode/audacity', (req, res) ->
 
 app.get '/stalkermode/patriot', (req, res) -> res.render 'dash.jade'
 
-app.get '/stalkermode/ninjacode', (req, res) -> 
-	res.header 'Access-Control-Allow-Origin', '*'
-	res.end ninjacode
-
-
 app.get '/stalkermode/archived', (req, res) -> 
 	return res.render 'archived.jade', { list: [], rooms } unless remote.listArchived
 	remote.listArchived (list) ->
@@ -1304,9 +1339,18 @@ app.get '/401', (req, res) -> res.render 'auth.jade', {}
 
 app.post '/401', (req, res) -> remote.authenticate(req, res)
 
+# Self-hosted static frontend. The compiler writes the active target into
+# build/<target>; serving it here removes the historical two-process setup.
+send_app = (res, offline = false) ->
+	res.setHeader 'Cache-Control', 'no-cache'
+	res.sendFile path.join(static_root, if offline then 'offline.html' else 'app.html')
+
+app.get '/', (req, res) -> send_app res
+app.get '/offline', (req, res) -> send_app res, true
+app.get '/bookmarks', (req, res) -> send_app res
+app.get '/:name', (req, res) -> send_app res
+app.get '/:channel/:name', (req, res) -> send_app res
+
 app.get '*', (req, res) ->
-	options = url.parse(req.url)
-	options.host = 'protobowl.com'
-	options.protocol = 'http'
-	res.writeHead 301, {Location: url.format(options)}
-	res.end()
+	res.statusCode = 404
+	res.end 'not found'

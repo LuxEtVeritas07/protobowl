@@ -1,0 +1,5 @@
+Font Awesome 3.2.1 by Dave Gandy (http://fontawesome.io)
+
+The Font Awesome font is licensed under the SIL Open Font License 1.1.
+Font Awesome CSS and other code are licensed under the MIT License.
+See http://fontawesome.io/license/ for the upstream license text.

@@ -124,6 +124,7 @@ $('.skipbtn').click skip
 $('.nextbtn').click next
 
 $('.buzzbtn').click ->
+	window.speechSynthesis.cancel() if window.speechSynthesis
 	$('.actionbar button').blur()
 	return if $('.buzzbtn').prop('disabled')
 	return if rate_limit_check()
@@ -243,7 +244,9 @@ findReferences = (text) ->
 			text = text.slice(name.length)
 			# changed = true
 			break
-	return [reconstructed.replace(/[\s,]*$/g, ''), text]
+	# Keep a comma after the recipient list so team names containing spaces
+	# have an unambiguous boundary before the message text.
+	return [reconstructed.replace(/\s*$/g, ''), text]
 
 protobot_engaged = false
 protobot_last = ''
@@ -496,6 +499,67 @@ $('.categories').change ->
 
 $('.difficulties').change -> me.set_difficulty $('.difficulties').val()
 
+$('.packet-difficulties').change -> me.set_packet_difficulty $('.packet-difficulties').val()
+
+$('.invite-link').click (e) ->
+	link = location.origin + '/' + encodeURIComponent(room.name)
+	copy_finished = ->
+		verbAnnotation {verb: 'copied an invite link for this room'}
+	if navigator.clipboard?.writeText
+		navigator.clipboard.writeText(link).then copy_finished, -> window.prompt('Copy this invite link', link)
+	else
+		window.prompt('Copy this invite link', link)
+	e.preventDefault()
+
+$('.search-term').change -> me.set_search_term $('.search-term').val()
+
+year_range_values = ->
+	min_val = parseInt($('.year-min').val(), 10) or 0
+	max_val = parseInt($('.year-max').val(), 10) or 0
+	if min_val > max_val
+		[min_val, max_val] = [max_val, min_val]
+	min_bound = parseInt($('.year-min').prop('min'), 10) or min_val
+	max_bound = parseInt($('.year-max').prop('max'), 10) or max_val
+	{min_val, max_val, min_bound, max_bound}
+
+send_year_range = ->
+	{min_val, max_val, min_bound, max_bound} = year_range_values()
+	me.set_year_range
+		min: if min_val <= min_bound then 0 else min_val
+		max: if max_val >= max_bound then 0 else max_val
+
+$('.year-min,.year-max').on 'input', ->
+	min_val = parseInt($('.year-min').val(), 10) or 0
+	max_val = parseInt($('.year-max').val(), 10) or 0
+	if min_val > max_val
+		if $(this).is('.year-min')
+			$('.year-max').val(min_val)
+		else
+			$('.year-min').val(max_val)
+	update_year_readout()
+
+$('.year-min-number,.year-max-number').on 'input', ->
+	return unless @value.length is 4
+	min_bound = parseInt($('.year-min').prop('min'), 10) or 0
+	max_bound = parseInt($('.year-max').prop('max'), 10) or 0
+	min_val = parseInt($('.year-min-number').val(), 10)
+	max_val = parseInt($('.year-max-number').val(), 10)
+	return unless min_val and max_val
+	min_val = Math.max(min_bound, Math.min(max_bound, min_val))
+	max_val = Math.max(min_bound, Math.min(max_bound, max_val))
+	if min_val > max_val
+		if $(this).is('.year-min-number')
+			max_val = min_val
+		else
+			min_val = max_val
+	$('.year-min').val(min_val)
+	$('.year-max').val(max_val)
+	update_year_readout()
+
+$('.year-min,.year-max,.year-min-number,.year-max-number').change ->
+	send_year_range()
+
+
 # Why should I clutter my mind with general information 
 # when I have men around me who can supply any knowledge I need?
 
@@ -526,6 +590,7 @@ $('.teams').change ->
 		
 	else
 		me.set_team $('.teams').val()
+
 
 $('.multibuzz').change -> me.set_max_buzz (if $('.multibuzz')[0].checked then null else 1)
 
@@ -580,6 +645,11 @@ $('.movingwindow').change ->
 		me.pref 'movingwindow', 20
 	else
 		me.pref 'movingwindow', false
+
+$('.tts').change ->
+	enabled = $('.tts')[0].checked and !!window.speechSynthesis
+	me.pref 'tts', enabled
+	window.speechSynthesis.cancel() if !enabled and window.speechSynthesis
 
 $('.sounds').change -> 
 	me.pref 'sounds', $('.sounds')[0].checked
@@ -717,6 +787,15 @@ $(".leaderboard tbody tr").live 'click', (e) ->
 		}
 		$(this).popover 'toggle'
 
+
+$(document).on 'click', '.ignore-user', (e) ->
+	id = $(this).attr('data-ignore-user')
+	ignored = !is_ignored_user(id)
+	set_ignored_user id, ignored
+	verbAnnotation {verb: (if ignored then 'ignoring chat messages from ' else 'no longer ignoring ') + (room.users[id]?.name or 'that user')}
+	$(this).text(if ignored then 'Unignore' else 'Ignore').toggleClass('btn-warning', ignored)
+	e.preventDefault()
+	e.stopPropagation()
 
 if Modernizr.touch
 	$('.show-keyboard').hide()

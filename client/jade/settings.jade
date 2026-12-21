@@ -16,6 +16,11 @@ div.span3.thumbnail
 						i.icon-group
 					select.input.teams
 						option(value="") Individual
+			div.expando
+				div.input-prepend
+					span.add-on(style="width:21px", title="Invite players", rel='tooltip')
+						i.icon-share
+					button.btn.input.invite-link Copy Invite Link
 			div.expando.reset-score(style="display:none")
 				div.input-prepend
 					span.add-on(style="width:21px", title="Reset my score", rel='tooltip')
@@ -45,6 +50,10 @@ div.span3.thumbnail
 				input.sounds(type="checkbox")
 				| Play sound on successful buzz
 
+			label.checkbox
+				input.tts(type="checkbox")
+				| Read clues aloud as they appear
+
 
 			div.lockvote(style="display:none;white-space:nowrap;")
 				label.checkbox
@@ -65,6 +74,31 @@ div.span3.thumbnail
 						i.icon-briefcase
 					select.padd-on.difficulties(style="width: 60px; border-right: 0")
 					select.input.categories(style="border-left: 0")
+			div.expando
+				div.input-prepend
+					span.add-on(style="width:21px", title="Packet difficulty", rel='tooltip')
+						i.icon-filter
+					select.input.packet-difficulties
+			div.expando
+				div.input-prepend
+					span.add-on(style="width:21px", title="Question search", rel='tooltip')
+						i.icon-search
+					input.input.search-term(type="text", placeholder="Search questions", maxlength="120")
+			div.expando.year-filter
+				div.year-picker
+					div.year-top
+						i.icon-calendar
+						span.year-title Years
+						div.year-number-inputs
+							input.year-number.year-min-number(type="number", value="1990", min="1990", max="2025", step="1")
+							span.year-separator –
+							input.year-number.year-max-number(type="number", value="2025", min="1990", max="2025", step="1")
+					div.year-slider
+						div.year-track
+							div.year-fill
+						input.year-min(type="range", value="1990", min="1990", max="2025")
+						input.year-max(type="range", value="2025", min="1990", max="2025")
+
 
 			div.custom-category(style="display:none")
 

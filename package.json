@@ -2,17 +2,30 @@
   "name": "protobowl",
   "version": "0.6.0-63",
   "dependencies": {
-    "express": "3.0.x",
-    "jade": "0.31.x",
-    "mongoose": "^5.13.17",
-    "pg": "^4.3.0",
-    "socket.io": "^2.3.0"
+    "compression": "1.8.2",
+    "express": "4.22.1",
+    "pug": "3.0.3",
+    "socket.io": "4.8.1",
+    "socket.io-client": "4.8.1"
   },
   "engines": {
-    "node": ">=0.4"
+    "node": ">=22.5"
   },
   "subdomain": "protobowl",
   "scripts": {
-    "start": "web.js"
+    "build": "PROTOBOWL_BUILD_ONCE=1 node web.js",
+    "start": "node build/server/main.js",
+    "dev": "node web.js",
+    "import:questions": "python3 tools/import_questions.py --legacy --output data/questions.jsonl.gz",
+    "index:questions": "node tools/build_question_index.js",
+    "postbuild": "npm run index:questions",
+    "export:offline": "python3 tools/export_offline_sample.py",
+    "test": "node test/checker.test.js && node test/question_store.test.js",
+    "import:archive-academic": "python3 tools/import_questions.py --all-archive --quality academic --checkpoint --output data/questions.jsonl.gz",
+    "prestart": "node tools/ensure_build.js",
+    "postinstall": "npm --prefix tools install"
+  },
+  "overrides": {
+    "qs": "6.17.2"
   }
 }

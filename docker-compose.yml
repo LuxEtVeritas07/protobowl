@@ -1,0 +1,15 @@
+services:
+  protobowl:
+    build: .
+    ports:
+      - "5566:5566"
+    environment:
+      PORT: 5566
+      PROTOBOWL_ADMIN_KEY: ${PROTOBOWL_ADMIN_KEY:-}
+      PROTOBOWL_MODERATOR_KEY: ${PROTOBOWL_MODERATOR_KEY:-}
+    volumes:
+      - protobowl-data:/runtime
+    restart: unless-stopped
+
+volumes:
+  protobowl-data:

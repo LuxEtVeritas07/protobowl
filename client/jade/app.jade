@@ -27,10 +27,8 @@ html(lang="en")
 		else
 			link(rel='stylesheet', href='#{static}protobowl.css')
 
-		link(rel="stylesheet", href="//netdna.bootstrapcdn.com/font-awesome/3.1.1/css/font-awesome.css")
+		link(rel="stylesheet", href="#{static}vendor/font-awesome/css/font-awesome.css")
 
-		//if IE 7
-			link(rel='stylesheet', href='//netdna.bootstrapcdn.com/font-awesome/3.1.1/css/font-awesome-ie7.css')
 
 	body
 		div.navbar.navbar-top
@@ -81,6 +79,17 @@ html(lang="en")
 									a(tabindex="-1", href="/msquizbowl") msquizbowl
 								li
 									a(tabindex="-1", href="/college") college
+								li
+									a(tabindex="-1", href="/scibowl") scibowl
+								li.divider
+								li
+									a(tabindex="-1", href="/novice") novice packets
+								li
+									a(tabindex="-1", href="/regular") regular packets
+								li
+									a(tabindex="-1", href="/hard") hard packets
+								li
+									a(tabindex="-1", href="/nationals") nationals packets
 
 
 					if auth && !offline
@@ -131,6 +140,13 @@ html(lang="en")
 				p				
 					| This was conceived some time around May 2012, but real development didn't 
 					| start until July. The name is a portmanteau of "prototype" and "quizbowl".
+				h4 How to play
+				ul
+					li Press Space or the Buzz button when you know the answer.
+					li Type your answer and press Enter. If prompted, add more detail.
+					li Use S to skip, J for the next question, P to pause, and / to chat.
+					li Prefix chat with @player for a private message or *@team for a team message.
+					li Open Settings to filter category, subcategory, difficulty, packet difficulty, tournament, year range, or search terms.
 				p 
 					| I implore you to contact <a href="mailto:info@protobowl.com">info@protobowl.com</a> with any and all questions, 
 					| comments or concerns, preferably those which relate to Protobowl.
@@ -370,6 +386,11 @@ html(lang="en")
 												i.icon-group
 											select.input.teams
 												option(value="") Individual
+									div.expando
+										div.input-prepend
+											span.add-on(style="width:21px", title="Invite players", rel='tooltip')
+												i.icon-share
+											button.btn.input.invite-link Copy Invite Link
 									div.expando.reset-score(style="display:none")
 										div.input-prepend
 											span.add-on(style="width:21px", title="Reset my score", rel='tooltip')
@@ -398,6 +419,10 @@ html(lang="en")
 										| Play sound on successful buzz
 
 									label.checkbox
+										input.tts(type="checkbox")
+										| Read clues aloud as they appear
+
+									label.checkbox
 										input.dorkmode(type="checkbox")
 										| Enable dark theme
 
@@ -420,6 +445,31 @@ html(lang="en")
 												i.icon-briefcase
 											select.padd-on.difficulties(style="width: 60px; border-right: 0")
 											select.input.categories(style="border-left: 0")
+									div.expando
+										div.input-prepend
+											span.add-on(style="width:21px", title="Packet difficulty", rel='tooltip')
+												i.icon-filter
+											select.input.packet-difficulties
+									div.expando
+										div.input-prepend
+											span.add-on(style="width:21px", title="Question search", rel='tooltip')
+												i.icon-search
+											input.input.search-term(type="text", placeholder="Search questions", maxlength="120")
+									div.expando.year-filter
+										div.year-picker
+											div.year-top
+												i.icon-calendar
+												span.year-title Years
+												div.year-number-inputs
+													input.year-number.year-min-number(type="number", value="1990", min="1990", max="2025", step="1")
+													span.year-separator –
+													input.year-number.year-max-number(type="number", value="2025", min="1990", max="2025", step="1")
+											div.year-slider
+												div.year-track
+													div.year-fill
+												input.year-min(type="range", value="1990", min="1990", max="2025")
+												input.year-max(type="range", value="2025", min="1990", max="2025")
+
 
 									div.custom-category(style="display:none")
 
@@ -522,18 +572,12 @@ html(lang="en")
 			protobowl_config = !{JSON.stringify(locals)};
 
 
-		script(src="//ajax.googleapis.com/ajax/libs/jquery/1.8.3/jquery.min.js")
-		
-		script
-			if(typeof jQuery == 'undefined') document.write(unescape("%3Cscript%20src%3D%22/jquery.js%22%3E%3C/script%3E"));
+		script(src="#{static}jquery.js")
 		
 		if cache_breaker && !offline
 			script(src="#{static}app.js?#{Date.now()}")
 		else
 			script(src="#{static}app.js")
-
-		if auth && !offline
-			script(src="https://login.persona.org/include.js")
 
 		if development
 			script
@@ -547,11 +591,5 @@ html(lang="en")
 				});
 
 
-		script(async, src="https://www.googletagmanager.com/gtag/js?id=G-JCZY8PH183")
-		script(type="text/javascript")
-			window.dataLayer = window.dataLayer || [];
-			function gtag(){dataLayer.push(arguments);}
-			gtag('js', new Date());
-			gtag('config', 'G-JCZY8PH183');
 		
 

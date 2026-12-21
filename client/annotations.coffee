@@ -354,7 +354,34 @@ guessAnnotation = ({session, text, user, done, correct, interrupt, early, prompt
 	# line.toggleClass 'typing', !done
 	return line
 
+ignored_users = ->
+	try
+		JSON.parse(localStorage.protoignored || '[]') || []
+	catch err
+		[]
+
+is_ignored_user = (id) ->
+	id and id[0] isnt '_' and id in ignored_users()
+
+set_ignored_user = (id, ignored) ->
+	list = ignored_users()
+	if ignored and id not in list
+		list.push id
+	unless ignored
+		list = (item for item in list when item isnt id)
+	try
+		localStorage.protoignored = JSON.stringify(list)
+
+ignore_button = (user) ->
+	ignored = is_ignored_user(user.id)
+	$('<button>')
+		.addClass('btn btn-mini ignore-user')
+		.addClass(if ignored then 'btn-warning' else '')
+		.attr('data-ignore-user', user.id)
+		.text(if ignored then 'Unignore' else 'Ignore')
+
 chatAnnotation = ({session, text, user, done, time}) ->
+	return if is_ignored_user(user)
 	if !session
 		session = 'auto-'+Math.random().toString(36).slice(3)
 	id = user + '-' + session

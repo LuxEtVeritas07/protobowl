@@ -1,213 +1,176 @@
-# ProtoBowl
+# Protobowl
 
-[Try out Protobowl on a public room!](http://protobowl.com/hsquizbowl)
+A self-hostable real-time multiplayer quizbowl reader. This fork keeps the classic Protobowl interface while modernizing the question pipeline, answer checking, filtering, persistence, authentication, offline support, and single-process hosting.
 
+## Quick start
 
-## Nifty Protobowl Trivia
+The easiest self-hosted deployment is one command:
 
-I guess it's a trivia site and I'm never actually going to legitimately finish this README, as it's substantially over 3,000 words and I haven't even finished the introduction to the prequel. I might as well distill the whole thing down to what actually matters— the little bits of trivia that really don't matter but might be amusing to some people with particularly derranged senses of amusement.
+```bash
+./deploy.sh
+```
 
-* The official about page says that Protobowl is a portmanteau of "Prototype Quizbowl Application", but this is in fact a lie. It is in fact and has always been an acronym for Promoting Racism Online To Obstruct Better Organized World Leadership. It was always designed to be nothing less than a ["literal cancer of the quizbowl community"](http://www.qbwiki.com/wiki/index.php?title=Protobowl&oldid=22538).
+The script installs dependencies (including build tools), performs a first build automatically, and starts Protobowl at `http://localhost:5566/`. Node.js 24 is recommended; Node.js 22.5 or newer is required for the indexed low-memory question store. On subsequent runs, startup skips the build when the source has not changed.
 
-* Protobowl's live-as-you-type real time chat was inspired by Google Wave, which Kevin is quite embarassed to have spent the first half of high school playing with, almost as embarrassed as he feels right now writing about himself in third person.
+To change the port:
 
-* Protobowl was going to have a social component (called Socialbowl) so that users could log in and view their scores and detailed performance stats with graphs depicting buzz rates per category. Ben stopped working on it before it launched, so it was never added.
+```bash
+PORT=8080 ./deploy.sh
+```
 
-* Protobowl runs primarily on Nodejitsu, but falls back to a Bitcable VPS, and then to an MIT XVM if all hell breaks loose. In late 2012, Ben and I had a bet over whether or not he would get into the Science Honor Society, and whoever lost would have to pay for the operational costs of Protobowl for the rest of time. He got accepted and lost the bet.
+Python 3.9+ and Poppler's `pdftotext` are only needed when importing additional packets, not for normal deployment.
 
-* For a long time (and probably still today, albeit hopefully less so), Protobowl suffered from a mysterious lag problem that we could never quite figure out. In the process of debugging it, we instituted a bunch of voodoo superstitious policies under semi-credible conjectures. For the possibility that it might be due to increasing memory pressure due to a small memory leak, Protobowl restarts every day at 4am EST every day. The time was chosen because it represents the time of day with the fewest online users.
+The server serves the frontend, static assets, question API, and Socket.IO endpoint from one process. No separate static server, MongoDB server, external account provider, or external Protobowl host is required.
 
-* Protobowl has a built-in chat bot which is the remanant of a chat bot I had built in middle school for Omegle. It can be triggered by going into any empty room and saying (in chat) "I'm lonely". It's mostly reflective of the hornier, angstier and shallower side of online chat rooms, so it's unlikely to pass a turing test (even if it decides to answer "asl" with "18 f uk". 
+## Docker deployment
 
-* Protobowl was made using Twitter Bootstrap, which for quite a while was the blandest theme you could find on the internet because everyone who couldn't design thought it looked beautiful. But now Bootstrap has itself become enamored with flat design, and Protobowl looks clean and original again with its soft gradients and gentle rounded corners. 
+With Docker and Docker Compose installed:
 
-* Protobowl stores active rooms in-memory as simple Javascript objects. Inactive rooms are saved in a MongoDB database so that they can be unfrozen when requested. Questions are stored in an entirely separate MongoDB database. 
+```bash
+docker compose up -d --build
+```
 
+Open `http://localhost:5566/`. Runtime state (accounts, rooms, reports, leaderboard, corrections, cookie secret, and the generated SQLite index) is stored in the compose-managed `protobowl-data` volume at `/runtime`. The bundled question corpus is baked into the image separately, so updating or recreating the volume never hides question data.
 
-## Version 3
+Set optional keys in the shell or a `.env` file before startup:
 
-The current version of Protobowl which lies before you is the "third" version. By that, I mean these version numbers don't mean much more than significant changes to the core of protobowl. Version 3 constituted more or less an entire rewrite to the codebase with specific attention paid to offline-first and abstracting away the socket layer. The result is something which is, at least architecturally, pretty cool. A rather large amount of code is shared between client and server, such that the transition between online and offline and back is super seamless.
+```bash
+PROTOBOWL_ADMIN_KEY=change-me-long-random-key PROTOBOWL_MODERATOR_KEY=another-long-random-key docker compose up -d --build
+```
 
-# README & Anachronisms
+For public internet hosting, place the container behind a normal HTTPS reverse proxy such as Caddy or nginx and forward both HTTP and WebSocket traffic. No application-specific proxy configuration is required beyond standard WebSocket upgrade headers.
 
-Okay, so I think NPM would complain if I didn't have a readme, so I guess I'll start writing something which might be mistaken for a readme given a certain number of prior conditions. As you might figure out in the "Prototype Quizbowl Application" section, the core of protobowl has evolved significantly during the life of this readme, and especially because I'm so insistent on writing pseudo-literary fluff in lieu of helpful concise manuals and bullets, there's a good chance that the vast majority of the readme will be rife with anachronisms, statements that once were true, were falsified, returned to truthfulness and then fell into a stasis of untruth. 
+## Manual deployment
 
-# Manual
+If you prefer explicit commands:
 
-Okay, so this application probably ranks among one of the largest things I've ever done, which actually does say something as to its scope. However, it's still designed to be fast and responsive and what not.
+```bash
+npm install
+npm start
+```
 
-But it's got a somewhat large scope which makes me believe that it may be useful to have a sort of overview not of how things work (that's what the code is for), but a somewhat deeper look into what it does. What kinds of features and little tricks.
+`npm install` automatically installs the compiler dependencies in `tools/`; `npm start` automatically builds when `build/` is absent or outdated. Use `npm run build` when you want to force a rebuild.
 
-## Responsive Design
+## Question data
 
-Yeah, yeah, buzzwords galore. It's responsively designed which means that it should, at least in theory, work on all screen sizes, from gigantic monitor walls of 60 HD displays (I've only tested the application on six WXQGA monitors) to an iPhone screen (I won't venture any smaller, because running on watches represents a significant effort beyond what I already have).
+A normalized database is included at `data/questions.jsonl.gz`. It contains **43,584 unique tossups** from the legacy Protobowl corpus plus modern middle-school, high-school, college, and open packet sets through 2026, with category, subcategory, level, packet difficulty, tournament, year, round, and question-number metadata where available.
 
-It's been tested on a few browsers, Chrome (on Linux, Windows, iPad, Galaxy Nexus) and Firefox and Safari on iPad. 
+At startup the server builds `data/questions.sqlite` (about 53 MB) and queries that index rather than loading the whole corpus into memory. The generated SQLite file is not committed; delete it if you want to force a rebuild. On Node.js 24, a freshly started server is roughly 80–100 MB RSS rather than several hundred megabytes for the former in-memory architecture.
 
-It's built with Twitter Bootstrap, sans fugly black bar on top, so it should inherit most of the responsiveness. Also, it uses Font Awesome for all glyphs and that means everything's vector and smooth even at absurd pixel densities.
+`PROTOBOWL_DATA_DIR` can override the runtime-data directory when desired. The runtime uses current Express 4 and Socket.IO 4 branches rather than the abandoned Express 3/Socket.IO 2 stack. Production dependencies audit cleanly at the time of this release; run `npm audit --omit=dev` after upgrading dependencies or deploying a public instance.
 
-## Offline
+### Importing more questions
 
-Protobowl was designed first with a flexible sync architecture. However, regrettably, it wasn't designed with the idea of Offline-first. Don't get me wrong, offline works great, but it's implemented with a offline.coffee which is largely (I'd say 80%) a reimplementation of methods in web.coffee. That's not a good quantity of don't repeat yourself, or at least it's hardly ideal.
+The importer supports:
 
-However, by virtue of running off Node, there's a single language (javascript) which runs both client and server. As such there's a natural ability to reuse some code, in this case, all the supporting libraries are shared between client and server, the answer checking (which is surprisingly sophisticated, albeit likely unnecessarily so). 
+- legacy `protobowl-offline` shards
+- packet sets from quizbowlpackets.com by set ID
+- local `.pdf`, `.docx`, and text packets
 
-Offline was built with Appcache in mind, that's pretty obvious because you sort of need appcache to make things work offline. The offline code is loaded asynchronously and there isn't any fundamental difference between offline-start and disconnect behavior. So that means there isn't any fumbling between multiple copies of the code or any limitation on the functionality of the offline mode. You can disconnect from the server in the midst of the game, perhaps because of a flaky connection and you can continue without interruption. And it even tries to automatically reconnect, and picks up the state and resumes (albeit, probably losing what you've done offline).
+Examples:
 
-I have a sort of wordsy packrat syndrome, so I'll leave all the text above untarnished, and state plainly that none of the words above are true, not anymore at least. Version 3 was a rewrite of the entire core of protobowl: client, server, heaven and earth. And to make the architecture more clean and gody, I endeavored to share code between client and server in a pretty cool way.
+```bash
+# Legacy corpus only
+python3 tools/import_questions.py --legacy --output data/questions.jsonl.gz --no-merge
 
-I don't think this is meant to be a technical exposé of the artistic symmetries in the yet-unmade UML diagram of the universe, but I'll talk about it a bit anyway, at least long enough for this document to hit the 3000 word mark. 
+# Add quizbowlpackets sets to an existing database
+python3 tools/import_questions.py \
+  --output data/questions.jsonl.gz \
+  --set 3528 --set 3515 --set 3418
 
-## Interface
+# Import a local packet
+python3 tools/import_questions.py \
+  --input /path/to/Round1.docx \
+  --tournament "My Tournament" \
+  --year 2026 \
+  --difficulty HS \
+  --packet-difficulty Regular
+```
 
-This is what I really think matters, how to actually use it, and the little interaction features.
+Set IDs are the numeric components of packet-archive URLs such as `https://quizbowlpackets.com/3528/`. The importer reads archive metadata to distinguish MS/HS/College/Open sets and novice/regular/hard/nationals/open packet difficulty. It handles numbered and unnumbered DOCX packets, answer-line underlining, writer/category metadata, unicode dashes, invisible PDF control characters, and unreadable individual packets.
 
-### Keyboard
+For a much larger local corpus, the importer can enumerate the public archive itself. These examples checkpoint after every completed set, so interruption does not discard prior work:
 
-The primary interface is meant to be the keyboard. In fact, early design sketches didn't even include a button bar for the desktop UI. Eventually, I relented, and there's now buttons, but still, use keyboards.
+```bash
+# Recommended: every mainline academic all-subject MS/HS/college/open set.
+# This excludes pop-culture archives, side events, single-packet vanity events,
+# shootout/scrimmage formats, and non-all-subject packets where the archive exposes that metadata.
+python3 tools/import_questions.py \
+  --all-archive --quality academic \
+  --output data/questions.jsonl.gz
 
-The first button is `space`, which make sense because it's the biggest button and also probably the most important. Space generally means "buzz", however there's another very small thing it does: when you open up and see that big green button saying "start the game", you can also press space to trigger that (no ambiguity since the buzz button is disabled in such circumstances).
+# Literally every public MS, HS, college/open, and pop-culture set (very large and slow)
+python3 tools/import_questions.py --all-archive --output data/questions.jsonl.gz
 
-Next, or skipping, as it was referred to in earlier iterations, is also a fairly commonplace operation. It can be accessed with not one, but three keys, `S`, `N` and `J`. `S` and `N` are probably pretty obvious, referring to "Skip" and "Next". J is just convenient because it's on the home row (well, so is `S`, technically) and usually refers to "down" for people who use Vi or Vim, although it is commonplace for websites to respect `j` meaning up, and `k` meaning down. (See: Facebook, all Google products, etc.)
+# Only the newest 25 high-school academic sets, for a smaller test run
+python3 tools/import_questions.py \
+  --archive-kind hs --quality academic --max-archive-sets 25 \
+  --output data/questions.jsonl.gz
+```
 
-You can pause and resume with `P` and `R`. Both are equivalent, so you can technically pause with `R`, and resume with `P`, though that would be metaphorically confusing. 
+A complete archive import is deliberately optional: it downloads thousands of packets, can take hours, and produces a database far too large to commit comfortably to GitHub. The included corpus is the curated practical default; the SQLite runtime remains indexed even if you build a much larger local database.
 
-Since it's designed to be "social", if you don't mind me tossing around more loaded buzzwords, chat was one of the first features added (also one of the easiest, but that doesn't help me rewrite history). Chat is accessed through the `/` key, that is, the forward slash or by pressing enter while not buzzed. For those who don't like letters which aren't in the alphabet, it's also accessible through the letter `C`.
+DOCX files are preferred because underlining is preserved and converted to Protobowl `{bold}` answer requirements. PDF extraction requires `pdftotext`.
 
-### Buttons
+Set `PROTOBOWL_QUESTIONS=/path/to/questions.jsonl.gz` to use a database outside the default `data/` directory.
 
-Yeah, buttons, they exist. But they're only meant to be used on mobile. Seriously, use your keyboard.
+## Gameplay and filtering
 
-### Other things you can click on
+The settings panel supports:
 
-There are a number of non-button things which can be clicked on as well.
+- level: MS, HS, College, Open
+- canonical category and detailed subcategory
+- packet difficulty: Novice, Regular, Hard, Nationals, Open
+- tournament
+- inclusive year-range sliders
+- free-text question search
+- custom category distributions
 
+Canonical categories roll up detailed source labels for filtering; writer and tournament prefixes are stripped from detailed subcategory metadata before display. Preconfigured rooms include `/novice`, `/regular`, `/hard`, `/nationals`, `/collegenovice`, `/collegeregular`, `/collegenationals`, `/scibowl`, `/science`, `/literature`, `/history`, `/trash`, `/art`, `/philosophy`, `/msquizbowl`, `/hsquizbowl`, and `/college`.
 
-#### Breadcrumbs
+Additional gameplay features include an inline persistent leaderboard, achievements, text-to-speech reading, chat ignoring, private and team messages, invitation links, offline play, and a service worker that caches the application and a 2,000-question offline sample.
 
-The "breadcrumb", as Bootstrap calls it, is the little row which precedes every question which includes the category, difficulty and tournament to which the question belongs. The one on the top isn't clickable, but all the other ones are. Clicking on those expands the question readout which gets collapsed below them.
+## Answer checking
 
-Within the breadcrumb is a slightly grayed out word "Report", which can be clicked on to bring up a (currently non-functional) modal dialog to submit a question for manual review in case there was something wrong with the question. For instance, maybe the question was formatted wrong or truncated, or you're exceedingly pedantic and think that there is a typo which hinders your ability to participate, or something.
+`shared/checker3.js` implements directive-aware answer validation:
 
-Also, on the far right is a blue star which can be clicked on to "bookmark" a question. Right now, bookmarking does little other than filling in that blue star and preventing the question from getting deleted (questions that drop far enough down get deleted unless they're bookmarked). However, in the future, it may be imaginable that the bookmarked questions would be added to some kind of interface which could be managed by the server.
+- `{required}` and underlined portions
+- `accept` alternatives
+- `prompt on` clauses
+- `do not accept` / `reject` clauses
+- ordered numeric answers
+- roman numerals, numeric words, abbreviations, nicknames, diacritics, punctuation, articles, and small typographical errors
+- conservative fuzzy matching with explicit guards for confusable scientific near-neighbors such as carbonyl/carboxyl
 
-The breadcrumb also reveals the answer to the question whenever the question is over.
+Active answers are not sent to browsers. The server reveals the answer only when the question finishes, eliminating the old console/bookmark leak rather than merely obscuring it.
 
-#### Leaderboard/Statistics
+## Accounts
 
-In multiplayer mode, there is a leaderboard showing a ranking of all the users who have participated in the room. In single player, it's just a single grid giving your statistics.
+Mozilla Persona support has been removed. Self-hosted instances can use local email/password accounts. Accounts are stored in `data/accounts.json` with salted scrypt password hashes; first use of an email address registers it. Login attempts are throttled and signed cookies expire after thirty days. Use HTTPS in production because Socket.IO login traffic is otherwise not encrypted in transit.
 
-##### Multiplayer
+## Persistence and administration
 
-It's a grid, which is pretty cool, the first row is the ranking and the score, the latter of which is inside a bubble which is colored. The score is at the moment computed based on the number of "early" answers, which are correct answers before the asterisk in applicable packets, the number of interrupts and the number of correct answers. The current weights are 15 for an early answer, 10 for a correct answer and -5 for an interrupt. The colors of the bubble denote the online status of the player:
+Inactive rooms are serialized atomically into `data/rooms/` and restored when revisited. Cookie-signing secrets are generated automatically in `data/cookie-secret` unless `PROTOBOWL_COOKIE_SECRET` is set.
 
-* `gray` the user is offline and has no connected sessions at that moment
-* `orange` the user has not interacted with the game in the past 10 minutes, but has at least one session open
-* `green` the user is online and has interacted with the room in the past 10 minutes
-* `blue` this row corresponds to you
+The legacy stalkermode/admin interface is disabled unless `PROTOBOWL_ADMIN_KEY` is set. When enabled, pass the key as `?key=...` or the `x-protobowl-admin-key` header. The unauthenticated ninjacode disclosure endpoint has been removed. Set `PROTOBOWL_MODERATOR_KEY` (or reuse the admin key) to enable in-room escalation with the `@$> auth <key>` chat command. Legacy MongoDB-only administration screens are intentionally unavailable on the local datastore.
 
-On the adjacent column is the user's name and there is another column for the number of interrupts. There aren't any more because there isn't much space.
+## Development
 
-Clicking on any of the rows brings up a popover which gives a more complete breakdown of the user and his or her performance. That dialog can be dismissed by clicking (or tapping, for touch devices) again on the same row.
+```bash
+npm run dev
+npm test
+```
 
-##### Single Player/Offline
+The watcher compiles the CoffeeScript/Jade/Less frontend and server files into `build/`. `npm run build` performs a one-shot release build and question-index build. Do not commit generated files in `build/`; they are ignored.
 
-The single player mode has aesthetic similarities to the detailed popover of the multiplayer mode and this is hardly a coincidence. The default view for single player mode is just an abridged version of the popover's view including only the score, the number correct, the number of interrupts and the total number of guesses. Clicking on the single player interface anywhere will reveal the more detailed interface (with purty sliding effects courtesy of jQuery).
+Useful maintenance commands:
 
-On the single player header the "offline" badge lights up, well, quite obviously, when the user is offline.
+```bash
+npm run import:questions   # rebuild the legacy corpus portion
+npm run index:questions    # rebuild the SQLite index
+npm run export:offline     # regenerate offline sample shards
+```
 
-It also has shiny transitions between single player and multiplayer modes.
+## Data notice
 
-## Debugging
-
-The debugging panel is the furthest down and takes the form of what looks like a table. The first two rows sound vaguely technical (with an underscore too!), latency and sync_offset. And you'd be right, they're both just little metrics which go indicate the health of the network connection. 
-
-The titling of "Debugging" is a tad disingenuous, it's mostly networking. But then again, networking is like the vast majority of what can actually fail. 
-
-The very last in the menu is a link that quite plainly says "Disconnect", and opposite is a piece of text representing the application cache's status. Disconnect is nice for when the network's flakey and you know your connection won't last long anyway. Or if you're like antisocial and need to make your own little corner to cry in. Or something like that. Sure. Okay. Next.
-
-### The Main Interface
-
-I think I'm going to start over with this manual.
-
-
-# Blog Post
-
-For the past few weeks, I've been working on a project which was tentatively titled "Protobowl", short for "Prototype Quizbowl Application". And that probably suffices as some sort of cursory description of what it is, it's an app which tries to mimic the experience of a quiz bowl competition online. Most importantly, it was designed for multiplayer from day one.
-
-## Backstory
-
-The github page for this project was created two weeks ago at time of writing, but the history of the project actually extends much further back. For the past two years, I've been a member of my school's quiz bowl team, not a particularly illustrious team, but like any non-dysfunctional organization, we do have a sense of enthusiasm for the game. I've wanted to do something which had something to do with it for a while, but never found a sufficient impetus to do it until late in May.
-
-On May 25th of this year, I was introduced to the website quizbowldb.com which has a pretty cool question reader. My friend, who belongs to a team which is significantly better (as an understatement) was using that tool to prepare for a tournament. I spent a few minutes looking at the site and felt mildly disappointed that multiplayer didn't work, but at least I found some niche that was worth catering to.
-
-### Bayesian Classifier
-
-The first thing which needed to be done was getting some set of labeled questions for the database. I looked around and found a few sources but most of them weren't really large or labeled. I had finished the online AI class a few months ago, and felt like applying it in a fairly obvious scenario, so over the course of the next few hours I built a simple naive bayesian classifier to give categories to questions. 
-
-But, in order to do that, I had to first have some manually labeled corpus. I certainly wasn't up for the tedium, so I decided to pull some from the quizbowldb.com site to seed the algorithm. At that point in time, for some reason, I was using some preview release of Windows 8 and rather regrettably couldn't use wget. But I coped by writing a short python script (rather than the more reasonable solution of rebooting into another operating system) which would incrementally clone the site's database. 
-
-Because of rate limiting or something to that effect, the script only pulled about 10 questions every 40 seconds, and given that there were 30,000 questions in the database, the process wasn't terribly fast. I eventually booted back into linux and rewrote the script so that it was resumable (for the event that the script might be interrupted for some reason on its scheduled week-long run). 
-
-However, by the next day, some number of them were downloaded and that small number was enough to train the classifier. The first thing was trying to run the classifier on the question set itself and comparing how well it fared. The results were actually surprisingly good, and after careful combing through the exceptions, it appeared that most of the errors manifested from the manual mislabeling of the original corpus. 
-
-After that initial successful result, I did a bit of work on a question extraction algorithm which would use the command line version of Abiword to convert .doc and .docx files that packets are usually distributed as into some machine readable format for feeding into the classifier. However, I never quite finished that, as school work caught up with me and I waited for the database to finish downloading.
-
-### Hiatus
-
-On June 7th, about two weeks after I built the first promising prototype of the question parser, I had noticed that the background task had finished. Actually, it finished something like a week earlier, but I hadn't noticed. Lurking around through Wikipedia, I discovered that Roger Craig, the famed Jeopardy! contestant who wrote a program to help study had actually attended my high school.
-
-But nothing really happened after that. The school year was nearing a close and the after school clubs were having their last meetings of the year. There was the standardized testing and the anxiety about the imminent end of the year, and I had other projects which seemed more enticing at the time. Narrower in scope and more doable in shorter periods of time. This app was always on the radar, it just gradually slipped further and further back.
-
-### It's Ac Attack
-
-I wasn't the only person in my school's quiz bowl team who was interested in pursuing the idea. In fact, it was Ben who actually started the app first. I didn't write code for the actual project until two weeks ago.
-
-Early in July (or possibly late in June), Ben wanted to build that quiz bowl application when I was still working on a few other projects as well as an internship. I gave him the big JSON file of questions and he toiled away for the next few days, experimenting first with Ruby on Rails and then later settling with Node.JS (and the accompanying popular stacks). 
-
-Within a few days, he had put out a pretty impressive application using Mongoose, Jade, Twitter Bootstrap, Express, and Node running on Heroku at the (now defunct) its-ac-attack URL. Soon afterwards search was fairly functional and I started to take an interest in the project again (having almost finished another project, though at time of writing, I have yet to begin writing the blog post for that project).
-
-I felt like exploiting this opportunity to get acquainted somewhat with popular NodeJS frameworks and tools. I haven't done much with Node for over two years, and the landscape has changed considerably in the intervening years. It's a fast growing and developing community. However, I never really found interest in building the entire app. Managing users and doing search has always struck me as somewhat boring, in part because it's hardly untreaded territory.
-
-I wanted to skip straight into the low latency websocket-driven synchronized multiplayer. Ben was still acclimating to the multimodal (if I'm using these buzzwords right) paradigm of writing code meant to be executed on both the client and the server, so I decided to prototype a multiplayer environment.
-
-## Prototype Quizbowl Application
-
-Chronologically, this places us at about two weeks ago. That's actually quite confusing because I wrote that sentence a bit over a month ago, where "a month ago" means August 8th, and "now" means September 12th. That is, you can imagine the gap between the first sentence in this paragraph and the sentence immediately succeeding it as joined by that scene from Monty Python where the animator dies of some fatal heart attack, in which case that animator is me, and I just sort of gave up on writing the readme. 
-
-And just like that, in the blink of a sentence, it's been another month. 
-
-## Question Set Management via Github
-
-Folder Structure:
-
-	qb/
-		2013/
-			ACF Nationals/
-				Round 1
-				Round 2
-				Round 3
-				Round 4
-
-			
-Here's what the JSON is like from Mongo
-
-	{ "__v" : 0, "_id" : { "$oid" : "506e3e938b3d831d6a000001" }, "answer" : "The {Bronze Horseman}: A Petersburg Tale [accept The Copper Horseman or Mednyy vsadnik: Peterburgskaya povest’]", "category" : "Literature", "difficulty" : "Open", "fixed" : 1, "inc_random" : 53.99425264270977, "num" : 1, "question" : "", "round" : "2011-ACFNationals-BrownFinal.doc", "seen" : 36, "tournament" : "ACF Nationals", "type" : "qb", "year" : 2011 }
-
-The question thingy
-
-	###
-	tournament: ACF Nationals
-	year: 2011
-	###
-
-
-	---
-	difficulty: Open
-	num: 1
-	category: Literature
-	round: 2011-ACFNationals-BrownFinal.doc
-	answer: The {Bronze Horseman}: A Petersburg Tale [accept The Copper Horseman or Mednyy vsadnik: Peterburgskaya povest’]
-
-	In a footnote to this work, the author claims that Mickiewicz’s depiction of the same event as this work, while beautiful, was inaccurate. This poem opens with a man standing on the shore imagining a time when “all flags will visit us/ and we will celebrate in freedom,” after thinking that Nature intends for him to carve a window. This work contains a famous passage expressing the poet’s love for a city possessed of an “Admiralty needle,” and this poem’s protagonist is alleged to have the name he does because the poet is comfortable with it, a reference to that poet’s earlier work. The protagonist of this work sits on a marble sentry lion looking at his lover’s house instead of the title character behind him. After the death of his lover Parasha in a flood, this poem’s protagonist goes mad and wanders the streets before confronting the title figure. For ten points, identify this poem in which Yevgeniy imagines the title equestrian statue of Peter the Great chasing him through the streets of St. Petersburg, a poem by Alexander Pushkin.
-	---
+Packet text remains subject to the permissions of its original authors and archives. quizbowlpackets.com packets are generally released for study and practice use, not for tournament or commercial use without author consent. Review the source packet licenses before redistributing a modified database.
