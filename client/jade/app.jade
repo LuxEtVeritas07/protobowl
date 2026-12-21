@@ -457,13 +457,19 @@ html(lang="en")
 											input.input.search-term(type="text", placeholder="Search questions", maxlength="120")
 									div.expando.year-filter
 										div.year-picker
-											i.icon-calendar
+											div.year-top
+												i.icon-calendar
+												span.year-title Years
+												div.year-number-inputs
+													input.year-number.year-min-number(type="number", value="1990", min="1990", max="2025", step="1")
+													span.year-separator –
+													input.year-number.year-max-number(type="number", value="2025", min="1990", max="2025", step="1")
 											div.year-slider
 												div.year-track
 													div.year-fill
 												input.year-min(type="range", value="1990", min="1990", max="2025")
 												input.year-max(type="range", value="2025", min="1990", max="2025")
-										div.year-readout All years
+
 
 									div.custom-category(style="display:none")
 

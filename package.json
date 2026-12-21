@@ -20,7 +20,8 @@
     "index:questions": "node tools/build_question_index.js",
     "postbuild": "npm run index:questions",
     "export:offline": "python3 tools/export_offline_sample.py",
-    "test": "node test/checker.test.js && node test/question_store.test.js"
+    "test": "node test/checker.test.js && node test/question_store.test.js",
+    "import:archive-academic": "python3 tools/import_questions.py --all-archive --quality academic --checkpoint --output data/questions.jsonl.gz"
   },
   "overrides": {
     "qs": "6.17.2"

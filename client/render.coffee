@@ -101,6 +101,8 @@ update_year_readout = ->
 	left = Math.max(0, Math.min(100, (min_val - min_bound) / span * 100))
 	right = Math.max(0, Math.min(100, (max_val - min_bound) / span * 100))
 	$('.year-fill').css({ left: left + '%', width: Math.max(0, right - left) + '%' })
+	$('.year-min-number').val(min_val)
+	$('.year-max-number').val(max_val)
 	label = if min_val <= min_bound and max_val >= max_bound then 'All years' else "#{min_val}–#{max_val}"
 	$('.year-readout').text(label)
 
@@ -126,7 +128,7 @@ renderParameters = ->
 	if room.question_metadata?.years
 		min_year = room.question_metadata.years.min or 1990
 		max_year = room.question_metadata.years.max or new Date().getFullYear()
-		$('.year-min,.year-max').prop('min', min_year).prop('max', max_year)
+		$('.year-min,.year-max,.year-min-number,.year-max-number').prop('min', min_year).prop('max', max_year)
 		$('.year-min').val(room.year_min or min_year)
 		$('.year-max').val(room.year_max or max_year)
 		update_year_readout()

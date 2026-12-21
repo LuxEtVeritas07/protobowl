@@ -471,15 +471,78 @@ ARCHIVE_DOMAINS = {
 }
 
 
-def archive_set_ids(kinds=None):
-    """Return public archive set IDs, newest first, for selected archive kinds."""
+def decode_archive_string(value):
+    try:
+        return json.loads('"' + value + '"')
+    except Exception:
+        return value.replace('\\"', '"').replace('\\u0026', '&')
+
+
+def archive_entries(kinds=None):
+    """Return public archive metadata, newest first, for selected archive kinds."""
     kinds = kinds or list(ARCHIVE_DOMAINS)
-    ids = []
+    entries = []
     for kind in kinds:
         domain = ARCHIVE_DOMAINS[kind]
         page = archive_index(domain)
-        ids.extend(int(value) for value in re.findall(r'\\"set_id\\":(\d+),', page))
-    return ids
+        positions = list(re.finditer(r'\\"set_id\\":(\d+),', page))
+        for index, match in enumerate(positions):
+            end_pos = positions[index + 1].start() if index + 1 < len(positions) else match.start() + 1800
+            fragment = page[match.start():end_pos]
+
+            def string_field(key):
+                found = re.search(r'\\"' + key + r'\\":\\"((?:\\\\.|[^\\"])*)\\"', fragment)
+                return decode_archive_string(found.group(1)) if found else ''
+
+            def number_field(key):
+                found = re.search(r'\\"' + key + r'\\":(\d+|null)', fragment)
+                return int(found.group(1)) if found and found.group(1) != 'null' else None
+
+            entries.append({
+                'id': number_field('set_id'),
+                'name': string_field('set_name'),
+                'level': number_field('level'),
+                'difficulty': number_field('difficulty'),
+                'set_type': number_field('set_type'),
+                'subjects': string_field('subjects'),
+                'kind': kind,
+                'domain': domain,
+            })
+    return entries
+
+
+LOW_QUALITY_SET_PATTERN = re.compile(
+    r'\b(?:side[- ]event|shootout|scrimmage|practice packet|single packet|bonusless|speedcheck)\b',
+    re.I,
+)
+
+
+def high_quality_academic_entry(entry):
+    """Mainline academic all-subject tournaments, excluding side/pop-culture material.
+
+    The archive does not expose an editorial quality score. This operational filter
+    therefore keeps standard academic tournament records and removes the formats most
+    likely to be vanity, single-packet, pop-culture, or side-event material.
+    """
+    if not entry.get('id') or entry.get('kind') == 'popculture':
+        return False
+    if entry.get('set_type') in (2, 3, 4):
+        return False
+    subjects = clean(entry.get('subjects', '')).lower()
+    if subjects and subjects != 'all-subject':
+        return False
+    name = clean(entry.get('name', ''))
+    if not name or LOW_QUALITY_SET_PATTERN.search(name):
+        return False
+    return True
+
+
+def archive_set_ids(kinds=None, quality='all'):
+    """Return public archive set IDs, newest first, for selected archive kinds."""
+    entries = archive_entries(kinds)
+    if quality == 'academic':
+        entries = [entry for entry in entries if high_quality_academic_entry(entry)]
+    return [entry['id'] for entry in entries if entry.get('id')]
 
 
 def parse_set_page(set_id, domain='https://quizbowlpackets.com'):
@@ -842,6 +905,7 @@ def main(argv=None):
     parser.add_argument('--set', dest='sets', action='append', default=[], help='quizbowlpackets.com set id; may be repeated')
     parser.add_argument('--all-archive', action='store_true', help='queue every public packet-archive set (large; checkpointed)')
     parser.add_argument('--archive-kind', action='append', choices=sorted(ARCHIVE_DOMAINS), help='archive section for bulk import; may be repeated (default: all)')
+    parser.add_argument('--quality', choices=('all', 'academic'), default='all', help='bulk archive quality filter; academic keeps mainline all-subject tournaments and excludes side/pop-culture material')
     parser.add_argument('--max-archive-sets', type=int, default=0, help='limit bulk archive import size, useful for tests')
     parser.add_argument('--checkpoint', action='store_true', help='write the output after every completed archive set')
     parser.add_argument('--input', dest='inputs', action='append', default=[], help='local packet file to import')
@@ -897,12 +961,12 @@ def main(argv=None):
             print('warning: ignoring invalid set id %r' % value, file=sys.stderr)
 
     if args.all_archive or args.archive_kind:
-        archive_ids = archive_set_ids(args.archive_kind)
+        archive_ids = archive_set_ids(args.archive_kind, quality=args.quality)
         if args.max_archive_sets:
             archive_ids = archive_ids[:args.max_archive_sets]
         already = set(set_ids)
         set_ids.extend(set_id for set_id in archive_ids if set_id not in already)
-        print('archive queue: %d sets' % len(archive_ids))
+        print('archive queue: %d sets (%s quality)' % (len(archive_ids), args.quality))
 
     write_checkpoints = args.checkpoint or args.all_archive or bool(args.archive_kind)
     with tempfile.TemporaryDirectory(prefix='protobowl-import-') as tempdir:

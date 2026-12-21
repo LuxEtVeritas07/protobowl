@@ -513,6 +513,21 @@ $('.invite-link').click (e) ->
 
 $('.search-term').change -> me.set_search_term $('.search-term').val()
 
+year_range_values = ->
+	min_val = parseInt($('.year-min').val(), 10) or 0
+	max_val = parseInt($('.year-max').val(), 10) or 0
+	if min_val > max_val
+		[min_val, max_val] = [max_val, min_val]
+	min_bound = parseInt($('.year-min').prop('min'), 10) or min_val
+	max_bound = parseInt($('.year-max').prop('max'), 10) or max_val
+	{min_val, max_val, min_bound, max_bound}
+
+send_year_range = ->
+	{min_val, max_val, min_bound, max_bound} = year_range_values()
+	me.set_year_range
+		min: if min_val <= min_bound then 0 else min_val
+		max: if max_val >= max_bound then 0 else max_val
+
 $('.year-min,.year-max').on 'input', ->
 	min_val = parseInt($('.year-min').val(), 10) or 0
 	max_val = parseInt($('.year-max').val(), 10) or 0
@@ -523,17 +538,26 @@ $('.year-min,.year-max').on 'input', ->
 			$('.year-min').val(max_val)
 	update_year_readout()
 
-$('.year-min,.year-max').change ->
-	min_val = parseInt($('.year-min').val(), 10) or 0
-	max_val = parseInt($('.year-max').val(), 10) or 0
+$('.year-min-number,.year-max-number').on 'input', ->
+	return unless @value.length is 4
+	min_bound = parseInt($('.year-min').prop('min'), 10) or 0
+	max_bound = parseInt($('.year-max').prop('max'), 10) or 0
+	min_val = parseInt($('.year-min-number').val(), 10)
+	max_val = parseInt($('.year-max-number').val(), 10)
+	return unless min_val and max_val
+	min_val = Math.max(min_bound, Math.min(max_bound, min_val))
+	max_val = Math.max(min_bound, Math.min(max_bound, max_val))
 	if min_val > max_val
-		[min_val, max_val] = [max_val, min_val]
-	min_bound = parseInt($('.year-min').prop('min'), 10) or min_val
-	max_bound = parseInt($('.year-max').prop('max'), 10) or max_val
-	payload =
-		min: if min_val <= min_bound then 0 else min_val
-		max: if max_val >= max_bound then 0 else max_val
-	me.set_year_range payload
+		if $(this).is('.year-min-number')
+			max_val = min_val
+		else
+			min_val = max_val
+	$('.year-min').val(min_val)
+	$('.year-max').val(max_val)
+	update_year_readout()
+
+$('.year-min,.year-max,.year-min-number,.year-max-number').change ->
+	send_year_range()
 
 
 # Why should I clutter my mind with general information 

@@ -66,12 +66,19 @@ Set IDs are the numeric components of packet-archive URLs such as `https://quizb
 For a much larger local corpus, the importer can enumerate the public archive itself. These examples checkpoint after every completed set, so interruption does not discard prior work:
 
 ```bash
-# Every public MS, HS, college/open, and pop-culture set (very large and slow)
+# Recommended: every mainline academic all-subject MS/HS/college/open set.
+# This excludes pop-culture archives, side events, single-packet vanity events,
+# shootout/scrimmage formats, and non-all-subject packets where the archive exposes that metadata.
+python3 tools/import_questions.py \
+  --all-archive --quality academic \
+  --output data/questions.jsonl.gz
+
+# Literally every public MS, HS, college/open, and pop-culture set (very large and slow)
 python3 tools/import_questions.py --all-archive --output data/questions.jsonl.gz
 
-# Only the newest 25 high-school sets, for a smaller test run
+# Only the newest 25 high-school academic sets, for a smaller test run
 python3 tools/import_questions.py \
-  --archive-kind hs --max-archive-sets 25 \
+  --archive-kind hs --quality academic --max-archive-sets 25 \
   --output data/questions.jsonl.gz
 ```
 
