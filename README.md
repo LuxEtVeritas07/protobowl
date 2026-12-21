@@ -11,7 +11,7 @@ npm run build
 npm start
 ```
 
-Then open `http://localhost:5566/`. Set `PORT` to change the port. Use `npm run watch` instead during development to rebuild automatically. The server reads the bundled compact question chunks from `client/static/questions` (copied into `build/release/questions` by the build), serves them locally with compression and caching, and persists inactive rooms as atomic JSON files under `data/rooms` rather than requiring MongoDB.
+Then open `http://localhost:5566/`. Set `PORT` to change the port. Use `npm run watch` instead during development to rebuild automatically. The server reads the bundled compact question chunks from `client/static/questions` (copied into `build/release/questions` by the build), serves them locally with compression and caching, and persists inactive rooms as atomic JSON files under `data/rooms` rather than requiring MongoDB. jQuery, Font Awesome, question data, and the client assets are served locally; the normal application shell does not load analytics, social widgets, or other third-party runtime resources.
 
 Operator-facing security settings:
 

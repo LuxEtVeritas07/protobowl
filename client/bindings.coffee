@@ -359,7 +359,7 @@ $('.chat_form').submit (e) ->
 	e.preventDefault()
 	
 	time_delta = new Date - $('.chat_input').data('begin_time')
-	if gtag
+	if window.gtag
 		gtag('event', 'Response Latency', {
 			'event_category': 'Chat',
 			'event_action': 'Posted Message',
@@ -690,6 +690,22 @@ $('.timer-widget').click ->
 	renderUpdate()
 	me.pref 'timer_hide', me.prefs.timer_hide
 	
+
+$('.ignore-chat').live 'click', (e) ->
+	e.preventDefault()
+	e.stopPropagation()
+	user_id = $(this).attr('data-user')
+	return unless user_id
+	current = (me.prefs?.ignored_users || []).slice(0)
+	if current.indexOf(user_id) is -1
+		current.push user_id
+		is_ignored = true
+	else
+		current = (id for id in current when id isnt user_id)
+		is_ignored = false
+	me.pref 'ignored_users', current
+	remove_messages_from_user user_id
+	$(this).text(if is_ignored then 'Unignore chat' else 'Ignore chat')
 
 $(".leaderboard tbody tr").live 'click', (e) ->
 	if $(this).is(".ellipsis")

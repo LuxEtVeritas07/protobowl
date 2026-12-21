@@ -42,6 +42,7 @@ Questions = new IDBStore {
 	onStoreReady: ->
 		Questions.ready = true
 		# console.log 'store is ready for bidnezz'
+		prune_incomplete_questions()
 		dispose_retrieval_queue()
 		
 		import_legacy_bookmarks()
@@ -59,6 +60,17 @@ Questions = new IDBStore {
 }
 
 
+
+prune_incomplete_questions = ->
+	return if prune_incomplete_questions.done
+	prune_incomplete_questions.done = true
+	Questions.iterate (item, cursor) ->
+		return unless item
+		cursor.delete() unless item.answer
+	, {
+		writeAccess: true
+		onError: handle_db_error
+	}
 
 fisher_yates = (i) ->
 	return [] if i is 0
@@ -103,11 +115,14 @@ import_external = ->
 
 
 import_question = (question) ->
-	Questions.get question.qid, (e) ->
-		return unless typeof e is 'undefined'
-		# console.log 'saving question', question.qid
+	Questions.get question.qid, (existing) ->
+		return if existing?.answer
+		if existing
+			question.seen = existing.seen || question.seen
+			question.bookmarked = existing.bookmarked || question.bookmarked
+			question.inc_random = existing.inc_random || question.inc_random
+			question.add_time = existing.add_time if existing.add_time
 		Questions.put question, (f) ->
-			# console.log 'saved question', f
 			return
 		, handle_db_error
 	, handle_db_error
@@ -176,16 +191,23 @@ $(window).resize ->
 
 update_question_cache = (question)->
 	if typeof question is 'undefined'
+		# The server deliberately redacts live answers. Do not poison the offline
+		# cache with those incomplete rows; the full question can be imported later.
+		return unless room.answer
 		question = {
 			qid: room.qid,
 			question: room.question, 
 			answer: room.answer,
 			category: room.info.category, 
+			subcategory: room.info.subcategory || '',
+			alternate_subcategory: room.info.alternate_subcategory || '',
 			round: room.info.round,
 			tournament: room.info.tournament, 
 			year: room.info.year, 
 			seen: 1,
 			difficulty: room.info.difficulty,
+			packet_difficulty: room.info.packet_difficulty || room.info.difficulty,
+			difficulty_number: room.info.difficulty_number,
 			inc_random: 1 + Math.random(),
 			add_time: Date.now(),
 			bookmarked: 0,
@@ -200,9 +222,14 @@ update_question_cache = (question)->
 		question.inc_random += (1 + Math.random())
 		
 		question.question = room.question
+		question.answer = room.answer if room.answer
 		question.category = room.info.category
+		question.subcategory = room.info.subcategory || question.subcategory || ''
+		question.alternate_subcategory = room.info.alternate_subcategory || question.alternate_subcategory || ''
 		question.round = room.info.round
 		question.difficulty = room.info.difficulty
+		question.packet_difficulty = room.info.packet_difficulty || question.packet_difficulty || question.difficulty
+		question.difficulty_number = room.info.difficulty_number || question.difficulty_number
 
 		Questions.put question, (f) ->
 			# console.log 'updated question', f
@@ -449,11 +476,12 @@ cache_status = (status) ->
 
 
 cache_update = (cb) ->
+	return unless window.applicationCache?
 	cache_listeners.push cb if cb
 	if cache_frame
 		cache_frame.postMessage 'CacheUpdate', '*'
-	else
-		console.error 'no cache window'
+	else if cache_listeners.length
+		cache_status 'Error'
 
 initialize_cache = ->
 	window.addEventListener "message", (evt) ->

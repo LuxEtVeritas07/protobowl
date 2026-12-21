@@ -797,20 +797,10 @@ remove_messages_from_user = (user_id) ->
 createIgnoreControl = (user) ->
 	ignored = me.prefs.ignored_users || []
 	is_ignored = ignored.indexOf(user.id) isnt -1
-	button = $('<button>')
-		.addClass('btn btn-mini')
+	$('<button>')
+		.addClass('btn btn-mini ignore-chat')
+		.attr('data-user', user.id)
 		.text(if is_ignored then 'Unignore chat' else 'Ignore chat')
-	button.click (e) ->
-		e.preventDefault()
-		e.stopPropagation()
-		current = (me.prefs.ignored_users || []).slice(0)
-		if current.indexOf(user.id) is -1
-			current.push user.id
-		else
-			current = (id for id in current when id isnt user.id)
-		me.pref 'ignored_users', current
-		remove_messages_from_user user.id
-		renderUsers()
 
 createPerformanceGraph = (user, width = 120, height = 32) ->
 	values = [0].concat(user.history || [])
@@ -1205,6 +1195,55 @@ create_report_form = (info) ->
 
 # word_archive = 'a,at,one,this,ideas,method,divided,thirteen,developed,government,mercenaries,observations,phenomenology,counterexample,epistemological'.split(',')
 
+write_answer_content = (element, value, scrambled = false) ->
+	text = (value || '') + ''
+	text = rewrite_word(text) if scrambled
+	element.empty()
+	element.css('font-weight', '')
+	return unless text
+
+	if text.indexOf('{') is -1
+		element.text(text).css('font-weight', 'bold')
+		return
+
+	bold = false
+	buffer = ''
+	flush = ->
+		return unless buffer
+		if bold
+			element.append $('<span>').addClass('bold').text(buffer)
+		else
+			element.append document.createTextNode(buffer)
+		buffer = ''
+
+	for char in text
+		if char is '{'
+			flush()
+			bold = true
+		else if char is '}'
+			flush()
+			bold = false
+		else
+			buffer += char
+	flush()
+
+update_answer_display = ->
+	return unless room?.answer
+	active = $('.bundle.active').first()
+	return unless active.length
+	info = active.data('info') || {}
+	return unless info.qid is room.qid
+	info.answer = room.answer
+	active.data 'info', info
+	write_answer_content active.data('answer_element'), room.answer if active.data('answer_element')
+	write_answer_content active.data('padding_answer'), room.answer, true if active.data('padding_answer')
+	unless active.data('answer_cache_requested')
+		active.data 'answer_cache_requested', true
+		if typeof initialize_offline is 'function'
+			initialize_offline ->
+				find_question room.qid, (question) ->
+					update_question_cache(question) if typeof update_question_cache is 'function'
+
 create_bundle = (info) ->
 	bundle = $('<div>').addClass('bundle')
 		.addClass("qid-#{info.qid}")
@@ -1291,20 +1330,12 @@ create_bundle = (info) ->
 	
 	answer = $('<li>').addClass('pull-right answer')
 	pad_answer = $('<li>').addClass('pull-right answer')
-	padding_text = rewrite_word(info.answer)
-
-	# text = info.answer.replace /[a-z]+/gi, (e) ->
-	# 	next = word_archive[e.length - 1]
-	# 	word_archive[e.length - 1] = e if Math.random() > 0.5
-	# 	return next || e
-	if (info.answer + '').indexOf('{') == -1
-		answer.text(info.answer).css('font-weight', 'bold')
-		pad_answer.text(padding_text).css('font-weight', 'bold')
-	else
-		answer.html(info.answer.replace(/\{/g, '<span class="bold">').replace(/\}/g, '</span>'))
-		pad_answer.html(padding_text.replace(/\{/g, '<span class="bold">').replace(/\}/g, '</span>'))
+	write_answer_content answer, info.answer
+	write_answer_content pad_answer, info.answer, true
 
 	pad_answer.data('actual_answer', answer)
+	bundle.data 'answer_element', answer
+	bundle.data 'padding_answer', pad_answer
 	
 	breadcrumb.append pad_answer
 	readout = $('<div>').addClass('readout')
